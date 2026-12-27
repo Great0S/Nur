@@ -1,0 +1,48 @@
+{
+  "name": "TasbeehLog",
+  "type": "object",
+  "properties": {
+    "zikr": {
+      "type": "string"
+    },
+    "count": {
+      "type": "number",
+      "default": 0
+    },
+    "target": {
+      "type": "number",
+      "default": 33
+    },
+    "day": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "zikr",
+    "count",
+    "day"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

@@ -1,0 +1,126 @@
+import { useEffect, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, Loader2, Search } from "lucide-react";
+import { useAsync } from "@/lib/useAsync";
+import { cachedRead } from "@/lib/offlineCache";
+import { listHadithCollections } from "@/lib/server-fns";
+import { getLocalProgress } from "@/lib/progress";
+import { usePrefs } from "@/lib/prefs";
+import { collectionLabel, sectionLabel } from "@/lib/hadith";
+import PullToRefresh from "@/components/PullToRefresh";
+
+export const Route = createFileRoute("/_site/hadith/")({
+  head: () => ({
+    meta: [
+      { title: "الحديث — سكينة" },
+      { name: "description", content: "ابحث واقرأ مجموعات الحديث المعتمدة مع مصادرها." },
+    ],
+  }),
+  component: HadithIndexPage,
+});
+
+function HadithIndexPage() {
+  const navigate = useNavigate();
+  const { t, prefs } = usePrefs();
+  const [query, setQuery] = useState("");
+  const { data: collections, loading, error, reload } = useAsync(
+    () => cachedRead("hadith-collections", () => listHadithCollections()),
+    [],
+    { initial: [] }
+  );
+  const [progress, setProgress] = useState(null);
+  useEffect(() => {
+    setProgress(getLocalProgress("hadith"));
+  }, []);
+
+  return (
+    <PullToRefresh onRefresh={reload}>
+      <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-6 sm:px-6 lg:pb-20">
+      <header className="animate-fade-up">
+        <p className="text-[10px] uppercase tracking-[0.32em] text-muted-foreground">
+          {t("nav.hadith")}
+        </p>
+        <h1 className="mt-2 font-display text-[30px] font-light tracking-tight sm:text-[36px]">
+          كلام النبي ﷺ.
+        </h1>
+        <p className="mt-1.5 text-[12.5px] text-muted-foreground">{t("hadith.subtitle")}</p>
+      </header>
+
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const term = query.trim();
+          if (term.length < 2) return;
+          navigate({ to: "/search", search: { q: term } });
+        }}
+        className="mt-5 flex items-center gap-2 rounded-2xl border border-border/70 bg-card/60 px-4 py-3"
+      >
+        <Search className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={t("hadith.search")}
+          className="w-full bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground"
+        />
+      </form>
+
+      {progress ? (
+        <Link
+          to="/hadith/$collection/$section"
+          params={{ collection: progress.collection, section: String(progress.section) }}
+          className="mt-3 flex items-center justify-between rounded-2xl border border-gold/30 bg-gold-soft/30 px-4 py-3"
+        >
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">
+              {t("quran.continue")} ·{" "}
+              {collectionLabel(progress.collection, progress.collection_name, prefs.language)}
+            </p>
+            <p className="mt-1 truncate text-[13px] text-foreground/85">
+              {sectionLabel(progress.collection, progress.section, progress.section_name, prefs.language)}
+            </p>
+          </div>
+          <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground" />
+        </Link>
+      ) : null}
+
+      {loading && !collections?.length ? (
+        <div className="mt-6 flex items-center gap-2 text-[12px] text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> {t("common.loading")}
+        </div>
+      ) : error ? (
+        <div className="mt-8 rounded-2xl border border-border/70 bg-card/60 p-6 text-center">
+          <p className="text-[13px] text-muted-foreground">تعذّر تحميل المكتبة.</p>
+          <button
+            type="button"
+            onClick={reload}
+            className="mt-3 rounded-full bg-primary px-4 py-1.5 text-[12px] text-primary-foreground"
+          >
+            {t("common.retry")}
+          </button>
+        </div>
+      ) : (
+        <div className="mt-6 grid gap-2.5 sm:grid-cols-2">
+          {(collections || []).map((collection) => (
+            <Link
+              key={collection.id}
+              to="/hadith/$collection"
+              params={{ collection: collection.id }}
+              className="group flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/60 px-4 py-4 transition hover:-translate-y-0.5 hover:border-gold/50"
+            >
+              <div className="min-w-0">
+                <p className="truncate font-arabic text-[15px] font-medium">
+                  {collectionLabel(collection.id, collection.name, prefs.language)}
+                </p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {collection.sectionCount} بابًا
+                </p>
+              </div>
+              <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground transition group-hover:-translate-x-0.5" />
+            </Link>
+          ))}
+        </div>
+      )}
+      </div>
+    </PullToRefresh>
+  );
+}

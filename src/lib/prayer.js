@@ -1,0 +1,186 @@
+export const CALCULATION_METHODS = [
+  { id: 3, label: "Muslim World League" },
+  { id: 2, label: "Islamic Society of North America" },
+  { id: 13, label: "Diyanet İşleri (Turkey)" },
+  { id: 4, label: "Umm al-Qura, Makkah" },
+  { id: 5, label: "Egyptian General Authority" },
+  { id: 1, label: "University of Karachi" },
+  { id: 8, label: "Gulf Region" },
+  { id: 9, label: "Kuwait" },
+  { id: 10, label: "Qatar" },
+  { id: 11, label: "Singapore" },
+  { id: 12, label: "France (UOIF)" },
+  { id: 15, label: "Moonsighting Committee" },
+  { id: 16, label: "Dubai" },
+  { id: 17, label: "JAKIM (Malaysia)" },
+  { id: 20, label: "KEMENAG (Indonesia)" },
+  { id: 21, label: "Morocco" },
+  { id: 23, label: "Jordan" },
+];
+
+export const PRAYER_ORDER = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
+
+export const ISLAMIC_EVENTS = [
+  { month: 1, day: 1, name: "Islamic New Year", ar: "رأس السنة الهجرية" },
+  { month: 1, day: 10, name: "Ashura", ar: "عاشوراء" },
+  { month: 3, day: 12, name: "Mawlid an-Nabi", ar: "المولد النبوي" },
+  { month: 7, day: 27, name: "Isra & Mi'raj", ar: "الإسراء والمعراج" },
+  { month: 8, day: 15, name: "Mid-Sha'ban", ar: "ليلة النصف من شعبان" },
+  { month: 9, day: 1, name: "Ramadan begins", ar: "بداية رمضان" },
+  { month: 9, day: 27, name: "Laylat al-Qadr", ar: "ليلة القدر" },
+  { month: 10, day: 1, name: "Eid al-Fitr", ar: "عيد الفطر" },
+  { month: 12, day: 9, name: "Day of Arafah", ar: "يوم عرفة" },
+  { month: 12, day: 10, name: "Eid al-Adha", ar: "عيد الأضحى" },
+];
+
+const KAABA = { lat: 21.4225, lng: 39.8262 };
+const toRad = (degrees) => (degrees * Math.PI) / 180;
+
+export function qiblaBearing(latitude, longitude) {
+  const dLng = toRad(KAABA.lng - longitude);
+  const y = Math.sin(dLng);
+  const x = Math.cos(toRad(latitude)) * Math.tan(toRad(KAABA.lat)) - Math.sin(toRad(latitude)) * Math.cos(dLng);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+export function distanceToMakkah(latitude, longitude) {
+  const R = 6371;
+  const dLat = toRad(KAABA.lat - latitude);
+  const dLng = toRad(KAABA.lng - longitude);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(latitude)) * Math.cos(toRad(KAABA.lat)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(a)));
+}
+
+export function formatClock(date) {
+  return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+export function nextPrayerFrom(timings) {
+  if (!timings) return null;
+  const now = new Date();
+  const minutesNow = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+  let upcoming = null;
+  let active = null;
+  for (const name of PRAYER_ORDER) {
+    const raw = timings[name];
+    if (!raw) continue;
+    const [h, m] = raw.split(":").map(Number);
+    const at = h * 60 + m;
+    if (at <= minutesNow) active = name;
+    if (!upcoming && at > minutesNow) upcoming = name;
+  }
+  if (!upcoming) upcoming = PRAYER_ORDER[0];
+  const [h, m] = (timings[upcoming] || "00:00").split(":").map(Number);
+  let diff = h * 60 + m - minutesNow;
+  if (diff < 0) diff += 24 * 60;
+  const totalSeconds = Math.max(0, Math.round(diff * 60));
+  return {
+    name: upcoming,
+    time: timings[upcoming],
+    active,
+    seconds: totalSeconds,
+    countdown: `${String(Math.floor(totalSeconds / 3600)).padStart(2, "0")}:${String(
+      Math.floor((totalSeconds % 3600) / 60)
+    ).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`,
+  };
+}
+
+export function hijriParts(date = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US-u-ca-islamic-umalqura", {
+      day: "numeric",
+      month: "numeric",
+      year: "numeric",
+    }).formatToParts(date);
+    const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+    return { day: get("day"), month: get("month"), year: get("year") };
+  } catch {
+    return null;
+  }
+}
+
+export function formatHijri(date = new Date(), language = "en") {
+  const locale = language === "ar" ? "ar-SA-u-ca-islamic-umalqura" : "en-US-u-ca-islamic-umalqura";
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(date);
+  } catch {
+    return "";
+  }
+}
+
+export const HIJRI_MONTHS_AR = [
+  "محرم",
+  "صفر",
+  "ربيع الأول",
+  "ربيع الآخر",
+  "جمادى الأولى",
+  "جمادى الآخرة",
+  "رجب",
+  "شعبان",
+  "رمضان",
+  "شوال",
+  "ذو القعدة",
+  "ذو الحجة",
+];
+
+export function hijriMonthName(month, language = "en") {
+  const list = language === "ar" ? HIJRI_MONTHS_AR : HIJRI_MONTHS;
+  return list[(month || 1) - 1] || "";
+}
+
+export const HIJRI_MONTHS = [
+  "Muharram",
+  "Safar",
+  "Rabi' al-Awwal",
+  "Rabi' al-Thani",
+  "Jumada al-Awwal",
+  "Jumada al-Thani",
+  "Rajab",
+  "Sha'ban",
+  "Ramadan",
+  "Shawwal",
+  "Dhu al-Qi'dah",
+  "Dhu al-Hijjah",
+];
+
+export const PRAYER_LABEL_KEYS = {
+  Fajr: "prayer.fajr",
+  Sunrise: "prayer.sunrise",
+  Dhuhr: "prayer.dhuhr",
+  Asr: "prayer.asr",
+  Maghrib: "prayer.maghrib",
+  Isha: "prayer.isha",
+};
+
+export const ALL_PRAYER_NAMES = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"];
+
+export function prayerLabel(name, t) {
+  const key = PRAYER_LABEL_KEYS[name];
+  return key && t ? t(key) : name;
+}
+
+export const DEFAULT_CUSTOM_TIMES = {
+  Fajr: "05:12",
+  Sunrise: "06:38",
+  Dhuhr: "12:30",
+  Asr: "15:42",
+  Maghrib: "18:22",
+  Isha: "19:44",
+};
+
+export function resolveTimings(apiTimings, prefs) {
+  const custom = prefs?.useCustomTimes && prefs?.customTimes ? prefs.customTimes : null;
+  if (!custom) return apiTimings || null;
+  const base = apiTimings || {};
+  const merged = { ...base };
+  for (const name of ALL_PRAYER_NAMES) {
+    if (custom[name]) merged[name] = custom[name];
+  }
+  return merged;
+}

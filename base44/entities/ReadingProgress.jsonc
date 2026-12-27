@@ -1,0 +1,77 @@
+{
+  "name": "ReadingProgress",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "quran",
+        "hadith"
+      ],
+      "enumColors": [
+        "green",
+        "yellow"
+      ],
+      "default": "quran"
+    },
+    "surah_id": {
+      "type": "number"
+    },
+    "surah_name": {
+      "type": "string"
+    },
+    "arabic_name": {
+      "type": "string"
+    },
+    "ayah_number": {
+      "type": "number"
+    },
+    "total_ayahs": {
+      "type": "number"
+    },
+    "collection": {
+      "type": "string"
+    },
+    "collection_name": {
+      "type": "string"
+    },
+    "section": {
+      "type": "number"
+    },
+    "section_name": {
+      "type": "string"
+    },
+    "hadith_number": {
+      "type": "number"
+    },
+    "last_read_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}
