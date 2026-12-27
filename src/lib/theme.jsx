@@ -1,8 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { setSystemBarColor } from "@/lib/nativeBridge";
 
 const ThemeContext = createContext(null);
 const STORAGE_KEY = "sakina.theme";
 const MODES = ["light", "dark", "amoled"];
+const THEME_COLORS = {
+  light: "#faf8f5",
+  dark: "#0e1514",
+  amoled: "#000000",
+};
 
 function readSaved() {
   try {
@@ -52,6 +58,7 @@ export function ThemeProvider({ children }) {
     root.setAttribute("data-theme", mode);
     root.classList.toggle("dark", mode !== "light");
     root.style.colorScheme = mode === "light" ? "light" : "dark";
+    if (THEME_COLORS[mode]) setSystemBarColor(THEME_COLORS[mode], mode === "light");
     if (!userPickedRef.current) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, mode);

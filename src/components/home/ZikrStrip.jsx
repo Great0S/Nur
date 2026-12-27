@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { motion } from "framer-motion";
 import { usePrefs } from "@/lib/prefs";
 
 const ZIKR = ["سبحان الله", "الحمد لله", "الله أكبر", "أستغفر الله", "لا إله إلا الله"];
@@ -7,14 +8,18 @@ export default function ZikrStrip() {
   const { t } = usePrefs();
 
   return (
-    <section className="glass-scene rounded-[26px] p-5">
+    <motion.section
+      initial={{ opacity: 0, y: 14 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.2 }}
+      transition={{ duration: 0.4, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+      className="surface-tile p-6"
+    >
       <div className="flex items-center justify-between">
-        <p className="text-[11px] uppercase tracking-[0.26em]" style={{ color: "hsl(var(--gold))" }}>
-          {t("home.remembrance")}
-        </p>
+        <p className="text-[12px] font-medium text-gold-ink">{t("home.remembrance")}</p>
         <Link
           to="/tasbeeh"
-          className="text-[11px] text-scene-ink/60 underline-offset-4 transition hover:text-scene-ink hover:underline"
+          className="inline-flex min-h-[36px] items-center px-1 text-[12px] font-medium text-primary underline-offset-4 hover:underline"
         >
           {t("home.counter")}
         </Link>
@@ -24,12 +29,12 @@ export default function ZikrStrip() {
           <Link
             key={item}
             to="/tasbeeh"
-            className="shrink-0 rounded-full border border-scene-ink/25 bg-scene-ink/5 px-3.5 py-1.5 font-arabic text-[13px] text-scene-ink/75 transition hover:border-gold/60 hover:text-scene-ink"
+            className="inline-flex min-h-[42px] shrink-0 items-center rounded-full border border-border/80 bg-secondary/70 px-4 py-1.5 font-arabic text-[14px] text-foreground transition hover:border-gold/55 hover:bg-gold-soft/40 active:scale-95"
           >
             {item}
           </Link>
         ))}
       </div>
-    </section>
+    </motion.section>
   );
 }

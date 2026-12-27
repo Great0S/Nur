@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { usePrefs } from "@/lib/prefs";
 import { ISLAMIC_EVENTS, hijriMonthName, hijriParts } from "@/lib/prayer";
 import BackButton from "@/components/BackButton";
+import PrayerSubNav from "@/components/prayer/PrayerSubNav";
 
 export const Route = createFileRoute("/_site/calendar")({
   head: () => ({ meta: [{ title: "التقويم الهجري — سكينة" }] }),
@@ -65,9 +66,10 @@ function CalendarPage() {
 
   const upcoming = useMemo(() => {
     if (!today) return [];
+    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const results = [];
     for (const entry of days) {
-      if (entry.date < today) continue;
+      if (entry.date < startOfToday) continue;
       const event = ISLAMIC_EVENTS.find(
         (item) => item.month === entry.hijri.month && item.day === entry.hijri.day
       );
@@ -80,7 +82,7 @@ function CalendarPage() {
   }, [days, today]);
 
   if (!today) {
-    return <div className="min-h-screen bg-background" />;
+    return <div className="min-h-[100dvh] bg-background" />;
   }
 
   const offset = grid.length ? grid[0].date.getDay() : 0;
@@ -88,8 +90,9 @@ function CalendarPage() {
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-32 pt-3 sm:px-6 lg:pb-20">
       <BackButton fallback="/prayer" />
+      <PrayerSubNav className="mt-2 mb-5" />
       <header>
-        <p className="text-[11px] uppercase tracking-[0.32em] text-muted-foreground">
+        <p className="text-[12px] font-medium text-muted-foreground">
           {t("calendar.title")}
         </p>
         <h1 className="mt-2 font-display text-[28px] font-light tracking-tight">
@@ -174,7 +177,7 @@ function CalendarPage() {
       </div>
 
       <section className="mt-6">
-        <h2 className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
+        <h2 className="text-[12px] font-medium text-muted-foreground">
           {t("calendar.events")}
         </h2>
         <div className="mt-3 divide-y divide-border/50">

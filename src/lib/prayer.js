@@ -57,28 +57,65 @@ export function formatClock(date) {
   return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-export function nextPrayerFrom(timings, at = new Date()) {
+// DD-MM-YYYY in the user's local timezone, for the Aladhan API. (The server's
+// UTC date is wrong for hours each night for most users.)
+export function localDateStamp(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()}`;
+}
+
+function parseClockMinutes(raw) {
+  const match = String(raw || "").slice(0, 5).match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(m) || h > 23 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function minutesNowInZone(now, timeZone) {
+  if (timeZone) {
+    try {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      }).formatToParts(now);
+      const get = (type) => Number(parts.find((p) => p.type === type)?.value || 0);
+      const h = get("hour") % 24;
+      const m = get("minute");
+      const s = get("second");
+      return h * 60 + m + s / 60;
+    } catch {
+      /* invalid timeZone falls back to device clock */
+    }
+  }
+  return now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+}
+
+export function nextPrayerFrom(timings, at = new Date(), timeZone) {
   if (!timings) return null;
   const now = at instanceof Date ? at : new Date(at);
-  const minutesNow = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+  const minutesNow = minutesNowInZone(now, timeZone);
   let upcoming = null;
   let active = null;
   for (const name of PRAYER_ORDER) {
-    const raw = timings[name];
-    if (!raw) continue;
-    const [h, m] = raw.split(":").map(Number);
-    const at = h * 60 + m;
-    if (at <= minutesNow) active = name;
-    if (!upcoming && at > minutesNow) upcoming = name;
+    const minutes = parseClockMinutes(timings[name]);
+    if (minutes == null) continue;
+    if (minutes <= minutesNow) active = name;
+    if (!upcoming && minutes > minutesNow) upcoming = name;
   }
   if (!upcoming) upcoming = PRAYER_ORDER[0];
-  const [h, m] = (timings[upcoming] || "00:00").split(":").map(Number);
-  let diff = h * 60 + m - minutesNow;
+  const upcomingMinutes = parseClockMinutes(timings[upcoming]);
+  if (upcomingMinutes == null) return null;
+  let diff = upcomingMinutes - minutesNow;
   if (diff < 0) diff += 24 * 60;
   const totalSeconds = Math.max(0, Math.round(diff * 60));
   return {
     name: upcoming,
-    time: timings[upcoming],
+    time: String(timings[upcoming]).slice(0, 5),
     active,
     seconds: totalSeconds,
     countdown: `${String(Math.floor(totalSeconds / 3600)).padStart(2, "0")}:${String(

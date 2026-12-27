@@ -39,7 +39,7 @@ function HadithSectionPage() {
   const { prefs, update } = usePrefs();
   const view = prefs.hadithView || "cards";
   const [speaking, setSpeaking] = useState(null);
-  const savedRef = useRef(false);
+  const savedRef = useRef("");
 
   const { data, loading, error, reload } = useAsync(
     () =>
@@ -50,8 +50,12 @@ function HadithSectionPage() {
   );
 
   useEffect(() => {
-    if (!data || savedRef.current) return;
-    savedRef.current = true;
+    // Keyed by route+auth: the component is reused across sections, and a
+    // plain boolean guard would never save progress for later sections (or
+    // after signing in mid-session).
+    const saveKey = `${collection}:${section}:${isAuthenticated ? "in" : "out"}`;
+    if (!data || savedRef.current === saveKey) return;
+    savedRef.current = saveKey;
     saveProgress(
       {
         kind: "hadith",
@@ -113,14 +117,28 @@ function HadithSectionPage() {
     toast.success("حُفظ في المحفوظات");
   };
 
+  useEffect(
+    () => () => {
+      stopSpeaking();
+    },
+    [collection, section]
+  );
+
   const listen = (hadith) => {
     if (speaking === hadith.number) {
       stopSpeaking();
       setSpeaking(null);
       return;
     }
-    speak(hadith.arabic || hadith.text, "ar-SA", () => setSpeaking(null));
-    setSpeaking(hadith.number);
+    const ok = speak(hadith.arabic || hadith.text, "ar-SA", () => setSpeaking(null), {
+      voiceURI: prefs.hadithVoiceMode === "device" ? prefs.hadithVoiceURI : "",
+      voice: prefs.hadithVoiceMode === "open-source" ? prefs.hadithTtsVoice || "" : "",
+      rate: prefs.hadithSpeechRate,
+      pitch: prefs.hadithSpeechPitch,
+      endpoint: prefs.hadithVoiceMode === "open-source" ? prefs.hadithTtsEndpoint : "",
+    });
+    if (ok) setSpeaking(hadith.number);
+    else toast.error(prefs.language === "ar" ? "القراءة الصوتية غير متاحة على هذا الجهاز" : "Speech is unavailable on this device");
   };
 
   return (
@@ -134,7 +152,7 @@ function HadithSectionPage() {
         {collectionLabel(collection, data?.collectionName, prefs.language)}
       </Link>
 
-      <header className="mt-4 animate-fade-up">
+      <header className="mt-4">
         <h1 className="font-arabic text-[24px] font-light leading-snug tracking-tight sm:text-[28px]">
           {sectionLabel(collection, Number(section), data?.sectionName, prefs.language) || "باب"}
         </h1>

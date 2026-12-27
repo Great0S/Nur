@@ -14,22 +14,6 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { account } from "@/lib/account";
-import { cacheClear } from "@/lib/offlineCache";
-import { deleteAccountData } from "@/lib/server-fns";
-
-function purgeLocalCaches() {
-  cacheClear();
-  try {
-    Object.keys(window.localStorage)
-      .filter((key) => key.startsWith("sakina."))
-      .forEach((key) => window.localStorage.removeItem(key));
-    Object.keys(window.sessionStorage)
-      .filter((key) => key.startsWith("sakina."))
-      .forEach((key) => window.sessionStorage.removeItem(key));
-  } catch {
-    /* storage unavailable */
-  }
-}
 
 export default function DeleteAccountDialog({ className }) {
   const [busy, setBusy] = useState(false);
@@ -38,10 +22,8 @@ export default function DeleteAccountDialog({ className }) {
   const remove = async () => {
     setBusy(true);
     try {
-      await deleteAccountData();
-      purgeLocalCaches();
+      await account.auth.deleteAccount();
       queryClient.clear();
-      await account.auth.logout();
       window.location.href = "/login";
     } catch {
       setBusy(false);
@@ -68,8 +50,8 @@ export default function DeleteAccountDialog({ className }) {
         <AlertDialogHeader>
           <AlertDialogTitle>حذف الحساب نهائيًا؟</AlertDialogTitle>
           <AlertDialogDescription>
-            سيُحذف كل ما حفظته: المحفوظات والملاحظات وسجل التسبيح وتقدّم القراءة، ولا يمكن استعادته
-            بعد الحذف. سيتم تسجيل خروجك من هذا الجهاز.
+            سيُحذف هذا الحساب وكل ما يخصه من محفوظات وملاحظات وسجل تسبيح وتقدّم قراءة على هذا الجهاز،
+            ولا يمكن استعادته بعد الحذف. لن تتأثر الحسابات الأخرى أو التلاوات المنزّلة.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

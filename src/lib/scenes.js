@@ -3,22 +3,22 @@
 export const SCENES = {
   fajr: {
     id: "fajr",
-    gradient: "linear-gradient(180deg, #1a3348 0%, #c57b68 46%, #f3d7c2 100%)",
+    gradient: "linear-gradient(180deg, #132839 0%, #7d483e 48%, #473230 100%)",
     motes: true,
   },
   day: {
     id: "day",
-    gradient: "linear-gradient(180deg, #7eb6d6 0%, #d7ecf4 48%, #efe6cf 100%)",
+    gradient: "linear-gradient(180deg, #1f5470 0%, #2f6c82 48%, #3c4f44 100%)",
     motes: true,
   },
   asr: {
     id: "asr",
-    gradient: "linear-gradient(180deg, #d9894a 0%, #e7c27a 46%, #f4e6c4 100%)",
+    gradient: "linear-gradient(180deg, #693c1e 0%, #7b5324 46%, #453726 100%)",
     motes: true,
   },
   maghrib: {
     id: "maghrib",
-    gradient: "linear-gradient(180deg, #3a2158 0%, #c45a4a 52%, #e8a06a 100%)",
+    gradient: "linear-gradient(180deg, #2d1847 0%, #7a3430 52%, #4a2a24 100%)",
     motes: true,
   },
   night: {

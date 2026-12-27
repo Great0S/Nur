@@ -1,47 +1,37 @@
-import { useEffect } from "react";
+import { Drawer } from "vaul";
 import { cn } from "@/lib/utils";
 
+// Single draggable modal bottom sheet backed by Vaul: real velocity drag-to-dismiss,
+// focus trap + restoration, Escape/scrim dismissal, and safe-area insets.
 export default function BottomSheet({ open, onClose, title, children, className }) {
-  useEffect(() => {
-    if (!open) return undefined;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (event) => {
-      if (event.key === "Escape") onClose?.();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previous;
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open, onClose]);
-
   return (
-    <div
-      className={cn("fixed inset-0 z-50", open ? "pointer-events-auto" : "pointer-events-none")}
-      aria-hidden={!open}
+    <Drawer.Root
+      open={Boolean(open)}
+      onOpenChange={(next) => {
+        if (!next) onClose?.();
+      }}
+      shouldScaleBackground={false}
     >
-      <div
-        onClick={onClose}
-        className={cn(
-          "absolute inset-0 bg-black/45 transition-opacity duration-300",
-          open ? "opacity-100" : "opacity-0"
-        )}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        style={{ paddingBottom: "calc(2rem + env(safe-area-inset-bottom))" }}
-        className={cn(
-          "overscroll-contain absolute inset-x-0 bottom-0 max-h-[86vh] overflow-y-auto rounded-t-[28px] border border-border/70 bg-card px-5 pt-3 shadow-[0_-20px_60px_-30px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-out",
-          open ? "translate-y-0" : "translate-y-full",
-          className
-        )}
-      >
-        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border" />
-        {title ? <h2 className="mb-4 font-display text-[17px] font-normal tracking-tight">{title}</h2> : null}
-        {children}
-      </div>
-    </div>
+      <Drawer.Portal>
+        <Drawer.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
+        <Drawer.Content
+          style={{ paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom))" }}
+          className={cn(
+            "overscroll-contain fixed inset-x-0 bottom-0 z-50 flex max-h-[86dvh] flex-col rounded-t-[28px] border border-border/70 bg-card px-5 pt-3 shadow-[0_-20px_60px_-30px_rgba(0,0,0,0.5)] outline-none",
+            className
+          )}
+        >
+          <Drawer.Handle className="mx-auto mb-4 h-1 w-10 shrink-0 rounded-full bg-border" />
+          {title ? (
+            <Drawer.Title className="mb-4 shrink-0 font-display text-[17px] font-normal tracking-tight text-foreground">
+              {title}
+            </Drawer.Title>
+          ) : (
+            <Drawer.Title className="sr-only">Sheet</Drawer.Title>
+          )}
+          <div className="overscroll-contain min-h-0 flex-1 overflow-y-auto">{children}</div>
+        </Drawer.Content>
+      </Drawer.Portal>
+    </Drawer.Root>
   );
 }

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Compass, MapPin, Navigation } from "lucide-react";
 import { usePrefs } from "@/lib/prefs";
 import { distanceToMakkah, qiblaBearing } from "@/lib/prayer";
 import BackButton from "@/components/BackButton";
+import PrayerSubNav from "@/components/prayer/PrayerSubNav";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_site/qibla")({
@@ -64,15 +65,20 @@ function QiblaPage() {
     }
   }, []);
 
-  const rotation = bearing != null ? bearing - (heading ?? 0) : 0;
-  const turn = ((rotation % 360) + 360) % 360;
+  const rawRotation = bearing != null ? bearing - (heading ?? 0) : 0;
+  const unwrappedRef = useRef(rawRotation);
+  const delta = ((rawRotation - unwrappedRef.current + 540) % 360) - 180;
+  unwrappedRef.current += delta;
+  const rotation = unwrappedRef.current;
+  const turn = ((rawRotation % 360) + 360) % 360;
   const aligned = heading != null && (turn < 6 || turn > 354);
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-32 pt-3 sm:px-6 lg:pb-20">
       <BackButton fallback="/prayer" />
+      <PrayerSubNav className="mt-2 mb-5" />
       <header className="text-center">
-        <p className="text-[11px] uppercase tracking-[0.32em] text-muted-foreground">القبلة</p>
+        <p className="text-[12px] font-medium text-muted-foreground">القبلة</p>
         <h1 className="mt-2 font-display text-[28px] font-light tracking-tight">
           {coords?.label || "اتجاه الكعبة"}
         </h1>
@@ -103,7 +109,7 @@ function QiblaPage() {
             {POINTS.map((label, index) => (
               <span
                 key={label}
-                className="absolute text-[11px] uppercase tracking-[0.2em] text-muted-foreground"
+                className="absolute text-[12px] font-medium text-muted-foreground"
                 style={{
                   transform: `rotate(${index * 90}deg) translateY(-134px) rotate(-${index * 90}deg)`,
                 }}
@@ -112,7 +118,7 @@ function QiblaPage() {
               </span>
             ))}
             <div
-              className="absolute inset-0 transition-transform duration-500 ease-out"
+              className="absolute inset-0 transition-transform duration-150 ease-out"
               style={{ transform: `rotate(${rotation}deg)` }}
             >
               <div className="absolute left-1/2 top-3 -translate-x-1/2">
@@ -144,12 +150,12 @@ function QiblaPage() {
             {distanceToMakkah(coords.latitude, coords.longitude).toLocaleString("ar-EG")} كم إلى مكة المكرمة
           </p>
 
-          {needsPermission && !listening ? (
+          {needsPermission && !listening && !denied ? (
             <div className="mt-4 text-center">
               <button
                 type="button"
                 onClick={askCompass}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-[12.5px] text-primary-foreground"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-[12.5px] text-primary-foreground active:scale-95"
               >
                 <Compass className="h-4 w-4" strokeWidth={1.7} /> تمكين البوصلة
               </button>

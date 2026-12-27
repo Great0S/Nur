@@ -66,9 +66,10 @@ function plainArabic(value = "") {
 // The reader prints the basmala once at the head of the surah, so it is cut from
 // the verse text itself — including Al-Fatiha, whose first ayah is the basmala.
 export function stripBasmala(text = "") {
-  const words = String(text).replace(/^\uFEFF/, "").trim().split(/\s+/);
-  if (words.length < 4) return text;
-  if (plainArabic(words.slice(0, 4).join(" ")) !== "بسم الله الرحمن الرحيم") return text;
+  const cleaned = String(text).replace(/^\uFEFF/, "").trim();
+  const words = cleaned.split(/\s+/);
+  if (words.length < 4) return cleaned;
+  if (plainArabic(words.slice(0, 4).join(" ")) !== "بسم الله الرحمن الرحيم") return cleaned;
   return words.slice(4).join(" ");
 }
 

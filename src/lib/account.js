@@ -157,6 +157,14 @@ function sortRows(rows, sort) {
   });
 }
 
+let entityMutex = Promise.resolve();
+function withEntityLock(fn) {
+  const run = () => fn();
+  const next = entityMutex.then(run, run);
+  entityMutex = next.catch(() => {});
+  return next;
+}
+
 function entityApi(name) {
   const owned = async () => {
     const user = await findSessionUser();
@@ -186,39 +194,47 @@ function entityApi(name) {
       if (options.limit) rows = rows.slice(0, options.limit);
       return rows;
     },
-    async create(data) {
-      const { user, rows } = await owned();
-      const now = new Date().toISOString();
-      const row = {
-        ...data,
-        id: crypto.randomUUID(),
-        created_by_id: user.id,
-        created_date: now,
-        updated_date: now,
-      };
-      saveAll(user, [...rows, row]);
-      return row;
+    create(data) {
+      return withEntityLock(async () => {
+        const { user, rows } = await owned();
+        const now = new Date().toISOString();
+        const row = {
+          ...data,
+          id: crypto.randomUUID(),
+          created_by_id: user.id,
+          created_date: now,
+          updated_date: now,
+        };
+        saveAll(user, [...rows, row]);
+        return row;
+      });
     },
-    async update(id, data) {
-      const { user, rows } = await owned();
-      const current = rows.find((row) => row.id === id);
-      if (!current) throw fail("Record not found.", 404);
-      // Ownership and identity fields are never caller-writable (mass-assignment guard).
-      const { id: _id, created_by_id: _owner, created_date: _created, ...patch } = data || {};
-      const next = { ...current, ...patch, id, created_by_id: current.created_by_id, updated_date: new Date().toISOString() };
-      saveAll(user, rows.map((row) => (row.id === id ? next : row)));
-      return next;
+    update(id, data) {
+      return withEntityLock(async () => {
+        const { user, rows } = await owned();
+        const current = rows.find((row) => row.id === id);
+        if (!current) throw fail("Record not found.", 404);
+        // Ownership and identity fields are never caller-writable (mass-assignment guard).
+        const { id: _id, created_by_id: _owner, created_date: _created, ...patch } = data || {};
+        const next = { ...current, ...patch, id, created_by_id: current.created_by_id, updated_date: new Date().toISOString() };
+        saveAll(user, rows.map((row) => (row.id === id ? next : row)));
+        return next;
+      });
     },
-    async delete(id) {
-      const { user, rows } = await owned();
-      saveAll(user, rows.filter((row) => row.id !== id));
-      return { id };
+    delete(id) {
+      return withEntityLock(async () => {
+        const { user, rows } = await owned();
+        saveAll(user, rows.filter((row) => row.id !== id));
+        return { id };
+      });
     },
-    async deleteMany(query = {}) {
-      const { user, rows } = await owned();
-      const keep = rows.filter((row) => !Object.entries(query).every(([key, value]) => row[key] === value));
-      saveAll(user, keep);
-      return { deleted: rows.length - keep.length };
+    deleteMany(query = {}) {
+      return withEntityLock(async () => {
+        const { user, rows } = await owned();
+        const keep = rows.filter((row) => !Object.entries(query).every(([key, value]) => row[key] === value));
+        saveAll(user, keep);
+        return { deleted: rows.length - keep.length };
+      });
     },
   };
 }
@@ -323,9 +339,14 @@ export const account = {
         return safeEqual(item.resetToken, resetToken); // legacy plaintext record
       });
       if (!match) throw fail("This reset link is invalid or has expired.");
+      const existingUser = readJson(ACCOUNTS_KEY, []).find((item) => item.email === match.email);
+      if (!existingUser) {
+        writeJson(RESETS_KEY, resets.filter((item) => item !== match));
+        throw fail("Account not found.", 404);
+      }
       const salt = crypto.randomUUID();
       await persistUser({
-        ...readJson(ACCOUNTS_KEY, []).find((item) => item.email === match.email),
+        ...existingUser,
         salt,
         kdf: "pbkdf2-sha256",
         passwordHash: await hashPassword(newPassword, salt),
@@ -333,6 +354,30 @@ export const account = {
       });
       writeJson(RESETS_KEY, resets.filter((item) => item !== match));
       clearAttempts(match.email);
+      this.setToken(null);
+    },
+    async deleteAccount() {
+      const user = await findSessionUser();
+      if (!user) throw fail("Not signed in.", 401);
+      await withEntityLock(async () => {
+        const all = readJson(ENTITIES_KEY, {});
+        const cleaned = {};
+        for (const [entityName, rows] of Object.entries(all)) {
+          cleaned[entityName] = Array.isArray(rows)
+            ? rows.filter((row) => row.created_by_id !== user.id)
+            : [];
+        }
+        writeJson(ENTITIES_KEY, cleaned);
+        writeJson(
+          ACCOUNTS_KEY,
+          readJson(ACCOUNTS_KEY, []).filter((item) => item.id !== user.id)
+        );
+        writeJson(
+          RESETS_KEY,
+          readJson(RESETS_KEY, []).filter((item) => item.email !== user.email)
+        );
+        clearAttempts(user.email);
+      });
       this.setToken(null);
     },
     async logout(redirectTo) {

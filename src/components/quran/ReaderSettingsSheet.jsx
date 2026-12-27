@@ -15,7 +15,7 @@ export default function ReaderSettingsSheet({ children, open }) {
   return (
     <div className={open ? "space-y-6" : "space-y-6"}>
       <section>
-        <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">حجم الخط</p>
+        <p className="text-[12px] font-medium text-muted-foreground">حجم الخط</p>
         <div className="mt-3 flex items-center gap-3">
           <span className="text-[11px] text-muted-foreground">A</span>
           <input
@@ -33,7 +33,7 @@ export default function ReaderSettingsSheet({ children, open }) {
       </section>
 
       <section>
-        <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">تباعد الأسطر</p>
+        <p className="text-[12px] font-medium text-muted-foreground">تباعد الأسطر</p>
         <div className="mt-3 flex gap-2">
           {[1.8, 2.1, 2.4, 2.7].map((value) => (
             <button
@@ -62,7 +62,7 @@ export default function ReaderSettingsSheet({ children, open }) {
       </section>
 
       <section>
-        <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">خلفية القراءة</p>
+        <p className="text-[12px] font-medium text-muted-foreground">خلفية القراءة</p>
         <div className="mt-3 flex gap-2">
           {BACKGROUNDS.map((background) => (
             <button
@@ -82,7 +82,7 @@ export default function ReaderSettingsSheet({ children, open }) {
       </section>
 
       <section>
-        <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">قارئ التلاوة</p>
+        <p className="text-[12px] font-medium text-muted-foreground">قارئ التلاوة</p>
         <div className="mt-2">
           <SelectSheet
             value={prefs.reciter}
@@ -95,7 +95,7 @@ export default function ReaderSettingsSheet({ children, open }) {
       </section>
 
       <section>
-        <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">حساب أوقات الصلاة</p>
+        <p className="text-[12px] font-medium text-muted-foreground">حساب أوقات الصلاة</p>
         <div className="mt-2">
           <SelectSheet
             value={prefs.prayerMethod}
@@ -131,15 +131,15 @@ function Toggle({ label, description, checked, onChange }) {
         onClick={() => onChange(!checked)}
         className={
           checked
-            ? "relative h-6 w-11 shrink-0 rounded-full bg-primary transition"
-            : "relative h-6 w-11 shrink-0 rounded-full bg-border transition"
+            ? "relative h-7 w-12 shrink-0 rounded-full bg-primary transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-['']"
+            : "relative h-7 w-12 shrink-0 rounded-full bg-border transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-['']"
         }
       >
         <span
           className={
             checked
-              ? "absolute top-0.5 h-5 w-5 translate-x-[22px] rounded-full bg-primary-foreground transition-transform"
-              : "absolute top-0.5 h-5 w-5 translate-x-0.5 rounded-full bg-background transition-transform"
+              ? "absolute start-1 top-1 h-5 w-5 rounded-full bg-primary-foreground transition-transform duration-200 ltr:translate-x-5 rtl:-translate-x-5"
+              : "absolute start-1 top-1 h-5 w-5 translate-x-0 rounded-full bg-background transition-transform duration-200"
           }
         />
       </button>

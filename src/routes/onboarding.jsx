@@ -84,7 +84,7 @@ function OnboardingPage() {
 
       <div className="relative mx-auto flex w-full max-w-md flex-1 flex-col px-6 pb-8 pt-10">
         <div className="flex items-center justify-between">
-          <p className="text-[10px] uppercase tracking-[0.34em] text-white/50">Sakina</p>
+          <p className="text-[12px] font-medium text-white/50">Sakina</p>
           <button
             type="button"
             onClick={finish}
@@ -118,7 +118,7 @@ function OnboardingPage() {
 
           {step === 1 ? (
             <div className="animate-fade-up">
-              <p className="text-[10px] uppercase tracking-[0.3em] text-white/45">اللغة</p>
+              <p className="text-[12px] font-medium text-white/45">اللغة</p>
               <h2 className="mt-3 font-display text-[26px] font-light">اختر لغتك</h2>
               <div className="mt-6 space-y-2.5">
                 {[
@@ -149,7 +149,7 @@ function OnboardingPage() {
 
           {step === 2 ? (
             <div className="animate-fade-up">
-              <p className="text-[10px] uppercase tracking-[0.3em] text-white/45">المظهر</p>
+              <p className="text-[12px] font-medium text-white/45">المظهر</p>
               <h2 className="mt-3 font-display text-[26px] font-light">كيف تحب أن يكون؟</h2>
               <div className="mt-6 grid gap-2.5">
                 {THEMES.map((option) => (
@@ -185,7 +185,7 @@ function OnboardingPage() {
 
           {step === 3 ? (
             <div className="animate-fade-up">
-              <p className="text-[10px] uppercase tracking-[0.3em] text-white/45">التلاوة</p>
+              <p className="text-[12px] font-medium text-white/45">التلاوة</p>
               <h2 className="mt-3 font-display text-[26px] font-light">اختر قارئك</h2>
               <p className="mt-2 text-[12px] text-white/50">يمكنك تغييره في أي وقت من المشغّل.</p>
               <div className="no-scrollbar mt-5 max-h-[300px] space-y-2 overflow-y-auto pr-1">
@@ -214,7 +214,7 @@ function OnboardingPage() {
 
           {step === 4 ? (
             <div className="animate-fade-up">
-              <p className="text-[10px] uppercase tracking-[0.3em] text-white/45">أوقات الصلاة</p>
+              <p className="text-[12px] font-medium text-white/45">أوقات الصلاة</p>
               <h2 className="mt-3 font-display text-[26px] font-light">أين تصلي؟</h2>
               <p className="mt-2 text-[12.5px] leading-relaxed text-white/50">
                 يبقى موقعك على هذا الجهاز، ويُستخدم فقط لحساب أوقات الصلاة واتجاه القبلة.

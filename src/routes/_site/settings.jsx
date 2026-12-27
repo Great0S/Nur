@@ -9,11 +9,13 @@ import { useAsync } from "@/lib/useAsync";
 import { cacheClear, cacheSet, cacheSize, cachedRead } from "@/lib/offlineCache";
 import { getSurahReader, listEditions } from "@/lib/server-fns";
 import { CALCULATION_METHODS } from "@/lib/prayer";
+import { AZAN_VOICES } from "@/lib/azan";
 import { editionLabel } from "@/lib/labels";
 import { reciterOptions } from "@/lib/reciters";
 import SelectSheet from "@/components/ui/SelectSheet";
 import DeleteAccountDialog from "@/components/DeleteAccountDialog";
 import RecitationSection from "@/components/settings/RecitationSection";
+import HadithVoiceSection from "@/components/settings/HadithVoiceSection";
 
 export const Route = createFileRoute("/_site/settings")({
   head: () => ({ meta: [{ title: "الإعدادات — سكينة" }] }),
@@ -26,17 +28,10 @@ const THEMES = [
   { id: "amoled", label: "أسود" },
 ];
 
-const AZAN_VOICES = [
-  { id: "makkah", label: "مكة المكرمة" },
-  { id: "madinah", label: "المدينة المنورة" },
-  { id: "alaqsa", label: "الأقصى" },
-  { id: "egypt", label: "مصر" },
-];
-
 function Section({ title, children }) {
   return (
     <section className="card-soft p-5">
-      <h2 className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">{title}</h2>
+      <h2 className="text-[12px] font-medium text-muted-foreground">{title}</h2>
       <div className="mt-4 space-y-4">{children}</div>
     </section>
   );
@@ -91,6 +86,7 @@ function SettingsPage() {
   const downloadQuran = async () => {
     setDownload({ running: true, done: 0 });
     let quotaHit = false;
+    let failed = 0;
     for (let surah = 1; surah <= 114; surah += 1) {
       try {
         const data = await getSurahReader({
@@ -102,20 +98,22 @@ function SettingsPage() {
           break;
         }
       } catch {
-        /* skip this surah and continue */
+        failed += 1;
       }
       setDownload({ running: true, done: surah });
     }
     setDownload({ running: false, done: 0 });
     setStorage(cacheSize());
     if (quotaHit) toast.error("مساحة الجهاز ممتلئة — لم تُحفظ بعض السور");
+    else if (failed === 114) toast.error("تعذّر حفظ القرآن. تحقّق من الاتصال.");
+    else if (failed > 0) toast.error(`حُفظت ${114 - failed} سورة وتعذّر حفظ ${failed} سورة`);
     else toast.success("حُفظ القرآن للقراءة دون اتصال");
   };
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-6 sm:px-6 lg:pb-20">
-      <header className="animate-fade-up">
-        <p className="text-[10px] uppercase tracking-[0.32em] text-muted-foreground">
+      <header className="">
+        <p className="text-[12px] font-medium text-muted-foreground">
           {t("settings.title")}
         </p>
         <h1 className="mt-2 font-display text-[30px] font-light tracking-tight sm:text-[36px]">
@@ -263,6 +261,16 @@ function SettingsPage() {
             />
           </Field>
 
+          <Field label={prefs.language === "ar" ? "مصحف المشغّل" : "Player reciter"} hint={prefs.language === "ar" ? "للتلاوات الموجودة في القائمة" : "For recitations in the queue"}>
+            <SelectSheet
+              value={prefs.playerReciter || prefs.reciter}
+              onChange={(next) => update({ playerReciter: next })}
+              title={prefs.language === "ar" ? "قارئ المشغّل" : "Player reciter"}
+              searchable
+              options={reciterOptions(prefs.language)}
+            />
+          </Field>
+
           <Field label="جودة الصوت" hint="التلاوة">
             <div className="flex gap-2">
               {[
@@ -287,6 +295,58 @@ function SettingsPage() {
         </Section>
 
         <RecitationSection />
+        <HadithVoiceSection />
+
+        <Section title={prefs.language === "ar" ? "المشغّل والتفاعل" : "Player & interaction"}>
+          <Field label={prefs.language === "ar" ? "سرعة التشغيل الافتراضية" : "Default playback speed"} hint={`${prefs.playbackSpeed}×`}>
+            <input
+              type="range"
+              min="0.5"
+              max="2"
+              step="0.05"
+              value={prefs.playbackSpeed}
+              onChange={(event) => update({ playbackSpeed: Number(event.target.value) })}
+              aria-label={prefs.language === "ar" ? "سرعة التشغيل الافتراضية" : "Default playback speed"}
+              className="h-1 w-full cursor-pointer appearance-none rounded-full bg-border accent-[hsl(var(--primary))]"
+            />
+          </Field>
+          <Field label={prefs.language === "ar" ? "تلاوة متواصلة" : "Continuous recitation"}>
+            <button
+              type="button"
+              aria-pressed={prefs.continuousPlayback}
+              onClick={() => update({ continuousPlayback: !prefs.continuousPlayback })}
+              className={prefs.continuousPlayback ? "flex min-h-11 w-full items-center justify-between rounded-xl border-gold/60 bg-gold-soft/40 px-3 text-[12.5px]" : "flex min-h-11 w-full items-center justify-between rounded-xl border-border/70 px-3 text-[12.5px] text-muted-foreground"}
+            >
+              {prefs.continuousPlayback ? (prefs.language === "ar" ? "تشغيل الآيات التالية تلقائيًا" : "Play following ayahs automatically") : (prefs.language === "ar" ? "إيقاف بعد كل مقطع" : "Stop after each item")}
+              {prefs.continuousPlayback ? <Check className="h-4 w-4" /> : null}
+            </button>
+          </Field>
+          <Field label={prefs.language === "ar" ? "تلاشي الانتقال بين الآيات" : "Ayah transition fade"} hint={`${prefs.ayahFadeMs} ms`}>
+            <input
+              type="range"
+              min="0"
+              max="500"
+              step="25"
+              value={prefs.ayahFadeMs}
+              onChange={(event) => update({ ayahFadeMs: Number(event.target.value) })}
+              aria-label={prefs.language === "ar" ? "تلاشي الانتقال بين الآيات" : "Ayah transition fade"}
+              className="h-1 w-full cursor-pointer appearance-none rounded-full bg-border accent-[hsl(var(--primary))]"
+            />
+          </Field>
+          {[{ key: "animationsEnabled", ar: "الحركات الانتقالية", en: "Interface animations" }, { key: "hapticsEnabled", ar: "الاستجابة بالاهتزاز", en: "Haptic feedback" }].map((setting) => (
+            <Field key={setting.key} label={prefs.language === "ar" ? setting.ar : setting.en}>
+              <button
+                type="button"
+                aria-pressed={prefs[setting.key]}
+                onClick={() => update({ [setting.key]: !prefs[setting.key] })}
+                className={prefs[setting.key] ? "flex min-h-11 w-full items-center justify-between rounded-xl border-gold/60 bg-gold-soft/40 px-3 text-[12.5px]" : "flex min-h-11 w-full items-center justify-between rounded-xl border-border/70 px-3 text-[12.5px] text-muted-foreground"}
+              >
+                {prefs[setting.key] ? (prefs.language === "ar" ? "مفعّل" : "On") : (prefs.language === "ar" ? "متوقف" : "Off")}
+                {prefs[setting.key] ? <Check className="h-4 w-4" /> : null}
+              </button>
+            </Field>
+          ))}
+        </Section>
 
         <Section title={t("settings.prayer")}>
           <Field label={t("prayer.method")}>
@@ -434,9 +494,9 @@ function SettingsPage() {
           ) : (
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-[13px]">زامن قراءتك</p>
+                <p className="text-[13px]">حساب محلي على هذا الجهاز</p>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  المحفوظات والملاحظات وتقدم القراءة على كل أجهزتك.
+                  تُحفظ المحفوظات والملاحظات وتقدم القراءة على هذا الجهاز فقط دون رفعها إلى السحابة.
                 </p>
               </div>
               <button

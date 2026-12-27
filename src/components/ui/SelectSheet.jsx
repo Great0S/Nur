@@ -56,7 +56,7 @@ export default function SelectSheet({
               value={term}
               onChange={(event) => setTerm(event.target.value)}
               placeholder="ابحث"
-              className="w-full bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+              className="w-full bg-transparent text-[16px] outline-none placeholder:text-muted-foreground sm:text-[13px]"
             />
           </div>
         ) : null}
@@ -81,9 +81,7 @@ export default function SelectSheet({
                 )}
               >
                 <span className="min-w-0 truncate">{option.label}</span>
-                {active ? (
-                  <Check className="h-4 w-4 shrink-0" style={{ color: "hsl(var(--gold))" }} />
-                ) : null}
+                {active ? <Check className="h-4 w-4 shrink-0 text-gold" /> : null}
               </button>
             );
           })}

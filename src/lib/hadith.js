@@ -28,5 +28,5 @@ export function sectionLabel(collection, section, fallback, language = "ar") {
   if (language !== "ar") return fallback || "";
   const chapters = CHAPTERS[collection];
   if (!chapters) return fallback || "";
-  return chapters[section] || chapters[0] || fallback || "";
+  return chapters[section] || fallback || "";
 }

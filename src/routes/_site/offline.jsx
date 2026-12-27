@@ -33,6 +33,7 @@ export default function OfflinePage() {
   const language = prefs.language;
   const { data: surahs, loading } = useAsync(() => cachedRead("surahs", () => listSurahs()), []);
   const [downloads, setDownloads] = useState([]);
+  const [downloadsLoaded, setDownloadsLoaded] = useState(false);
   const [busy, setBusy] = useState(null);
   const [term, setTerm] = useState("");
 
@@ -41,7 +42,9 @@ export default function OfflinePage() {
     : DOWNLOADABLE[0].id;
 
   useEffect(() => {
-    listDownloads().then(setDownloads);
+    listDownloads()
+      .then(setDownloads)
+      .finally(() => setDownloadsLoaded(true));
   }, []);
 
   const totalBytes = downloads.reduce((sum, item) => sum + (item.bytes || 0), 0);
@@ -112,12 +115,16 @@ export default function OfflinePage() {
       <section className="card-soft mt-5 flex items-center justify-between gap-3 p-4">
         <div>
           <p className="text-[13px]">
-            {downloads.length
-              ? `${downloads.length} سورة محفوظة`
-              : "لم تحفظ أي تلاوة بعد"}
+            {!downloadsLoaded
+              ? "جارٍ قراءة المحفوظات…"
+              : downloads.length
+                ? `${downloads.length} سورة محفوظة`
+                : "لم تحفظ أي تلاوة بعد"}
           </p>
           <p className="mt-0.5 text-[11.5px] text-muted-foreground">
-            {(totalBytes / 1048576).toFixed(1)} ميجابايت على هذا الجهاز
+            {downloadsLoaded
+              ? `${(totalBytes / 1048576).toFixed(1)} ميجابايت على هذا الجهاز`
+              : "—"}
           </p>
         </div>
         <span
@@ -129,7 +136,7 @@ export default function OfflinePage() {
       </section>
 
       <section className="mt-4">
-        <p className="mb-2 text-[10px] uppercase tracking-[0.26em] text-muted-foreground">
+        <p className="mb-2 text-[12px] font-medium text-muted-foreground">
           القارئ
         </p>
         <SelectSheet
@@ -148,7 +155,7 @@ export default function OfflinePage() {
 
       {downloads.length ? (
         <section className="mt-6">
-          <p className="mb-2 text-[10px] uppercase tracking-[0.26em] text-muted-foreground">
+          <p className="mb-2 text-[12px] font-medium text-muted-foreground">
             المحفوظ على هذا الجهاز
           </p>
           <div className="space-y-2">
@@ -185,7 +192,7 @@ export default function OfflinePage() {
             value={term}
             onChange={(event) => setTerm(event.target.value)}
             placeholder="ابحث عن سورة"
-            className="w-full bg-transparent text-[13px] outline-none placeholder:text-muted-foreground"
+            className="w-full bg-transparent text-[16px] outline-none placeholder:text-muted-foreground sm:text-[13px]"
           />
         </div>
 

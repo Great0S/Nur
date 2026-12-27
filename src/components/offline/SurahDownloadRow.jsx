@@ -1,4 +1,4 @@
-import { Check, Download, Loader2, Trash2 } from "lucide-react";
+import { Download, Loader2, Trash2 } from "lucide-react";
 import { digits } from "@/lib/format";
 
 export default function SurahDownloadRow({ surah, downloaded, busy, onDownload, onDelete, language }) {
@@ -22,10 +22,9 @@ export default function SurahDownloadRow({ surah, downloaded, busy, onDownload, 
         {busy ? (
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-secondary">
             <div
-              className="h-full rounded-full transition-[width] duration-300"
+              className="h-full w-full rounded-full bg-gold transition-transform duration-300 ltr:origin-left rtl:origin-right"
               style={{
-                width: `${busy.total ? (busy.done / busy.total) * 100 : 6}%`,
-                backgroundColor: "hsl(var(--gold))",
+                transform: `scaleX(${busy.total ? Math.max(0.06, busy.done / busy.total) : 0.06})`,
               }}
             />
           </div>

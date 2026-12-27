@@ -1,8 +1,9 @@
+import { memo } from "react";
 import { cn } from "@/lib/utils";
 import { stripAyahMarker } from "@/lib/quran";
 import { usePrefs } from "@/lib/prefs";
 
-export default function AyahBlock({
+export default memo(function AyahBlock({
   ayah,
   playing,
   selected,
@@ -19,7 +20,7 @@ export default function AyahBlock({
       id={`ayah-${ayah.ayah}`}
       onClick={() => onSelect(ayah)}
       className={cn(
-        "scroll-mt-24 rounded-2xl px-3 py-4 transition-colors duration-300 sm:px-4",
+        "scroll-mt-24 rounded-2xl px-3 py-4 transition-colors duration-300 [content-visibility:auto] [contain-intrinsic-size:auto_140px] sm:px-4",
         selected ? "bg-secondary/70 ring-1 ring-inset" : "hover:bg-secondary/40",
         playing && !selected && "bg-gold-soft/40",
         highlighted && !selected && !playing && "bg-gold-soft/30"
@@ -55,7 +56,7 @@ export default function AyahBlock({
 
           {tafsirText ? (
             <div className="mt-3 rounded-xl border border-border/60 bg-background/60 p-3">
-              <p className="text-[10px] uppercase tracking-[0.24em] text-muted-foreground">{t("common.tafsir")}</p>
+              <p className="text-[12px] font-medium text-muted-foreground">{t("common.tafsir")}</p>
               <p dir="rtl" className="mt-2 font-arabic text-[15px] leading-loose text-foreground/90">
                 {tafsirText}
               </p>
@@ -65,4 +66,4 @@ export default function AyahBlock({
       </div>
     </article>
   );
-}
+});

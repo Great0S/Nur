@@ -77,7 +77,7 @@ function SearchPage() {
       <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-3 sm:px-6 lg:pb-20">
       <BackButton fallback="/" />
       <header>
-        <p className="text-[10px] uppercase tracking-[0.32em] text-muted-foreground">
+        <p className="text-[12px] font-medium text-muted-foreground">
           {t("search.title")}
         </p>
         <h1 className="mt-2 font-display text-[28px] font-light tracking-tight">
@@ -151,7 +151,7 @@ function SearchPage() {
             <p className="text-[12.5px] text-muted-foreground">{t("search.unavailable")}</p>
           ) : (
             <>
-              <p className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
+              <p className="text-[12px] font-medium text-muted-foreground">
                 {t("search.matches", {
                   count: formatNumber(quran.data?.count || 0, prefs.language),
                 })}

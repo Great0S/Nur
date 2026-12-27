@@ -37,20 +37,23 @@ export default function NatureBackdrop({ scene = "day" }) {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-scene-veil"
     >
-      {Object.values(SCENES).map((item) => (
-        <div
-          key={item.id}
-          className={cn(
-            "absolute inset-0 transition-opacity duration-[2500ms] ease-in-out",
-            item.id === current.id ? "opacity-100" : "opacity-0"
-          )}
-        >
+      {Object.values(SCENES).map((item) => {
+        const active = item.id === current.id;
+        return (
           <div
-            className={cn("h-full w-full", !reduced && "scene-drift")}
-            style={{ backgroundImage: item.gradient, backgroundSize: "cover" }}
-          />
-        </div>
-      ))}
+            key={item.id}
+            className={cn(
+              "absolute inset-0 transition-opacity duration-1000 ease-in-out",
+              active ? "opacity-100" : "opacity-0"
+            )}
+          >
+            <div
+              className={cn("h-full w-full", !reduced && active && "scene-drift")}
+              style={{ backgroundImage: item.gradient, backgroundSize: "cover" }}
+            />
+          </div>
+        );
+      })}
 
       {reduced ? null : (
         <div className="scene-mist absolute inset-x-0 bottom-0 h-1/2 opacity-40" />

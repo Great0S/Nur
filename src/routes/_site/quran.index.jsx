@@ -23,9 +23,17 @@ export const Route = createFileRoute("/_site/quran/")({
 });
 
 const FILTERS = [
-  { id: "All", label: "الكل" },
-  { id: "Meccan", label: "مكية" },
-  { id: "Medinan", label: "مدنية" },
+  { id: "All", ar: "الكل", en: "All" },
+  { id: "Meccan", ar: "مكية", en: "Meccan" },
+  { id: "Medinan", ar: "مدنية", en: "Medinan" },
+];
+
+const PINNED_SURAHS = [
+  { id: 18, ar: "الكهف", en: "Al-Kahf" },
+  { id: 36, ar: "يس", en: "Ya-Sin" },
+  { id: 67, ar: "الملك", en: "Al-Mulk" },
+  { id: 55, ar: "الرحمن", en: "Ar-Rahman" },
+  { id: 56, ar: "الواقعة", en: "Al-Waqi'ah" },
 ];
 
 function QuranIndexPage() {
@@ -71,8 +79,8 @@ function QuranIndexPage() {
   return (
     <PullToRefresh onRefresh={reload}>
       <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-6 sm:px-6 lg:pb-20">
-      <header className="animate-fade-up">
-        <p className="text-[10px] uppercase tracking-[0.32em] text-muted-foreground">
+      <header className="">
+        <p className="text-[12px] font-medium text-muted-foreground">
           {t("nav.quran")}
         </p>
         <h1 className="mt-2 font-display text-[30px] font-light tracking-tight sm:text-[36px]">
@@ -81,39 +89,51 @@ function QuranIndexPage() {
         <p className="mt-1.5 text-[12.5px] text-muted-foreground">{t("quran.subtitle")}</p>
       </header>
 
-      <div className="mt-5 flex items-center gap-2 rounded-2xl border border-border/70 bg-card/60 px-4 py-3">
-        <Search className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
+      <div className="mt-5 flex items-center gap-2 rounded-2xl border border-border/70 bg-card/60 px-4 py-3 focus-within:border-ring">
+        <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.6} />
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="ابحث باسم السورة أو رقمها"
-          className="w-full bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground"
+          placeholder={prefs.language === "ar" ? "ابحث باسم السورة أو رقمها" : "Search surah by name or number"}
+          className="w-full bg-transparent text-[16px] outline-none placeholder:text-muted-foreground sm:text-[13.5px]"
         />
       </div>
+
+      {!query.trim() ? (
+        <div className="no-scrollbar mt-3.5 flex gap-2 overflow-x-auto pb-0.5">
+          {PINNED_SURAHS.map((s) => (
+            <Link
+              key={s.id}
+              to="/quran/$surahId"
+              params={{ surahId: String(s.id) }}
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-secondary/60 px-3.5 text-[12.5px] font-medium text-foreground transition hover:border-gold/50 hover:bg-gold-soft/40 active:scale-95"
+            >
+              {prefs.language === "ar" ? s.ar : s.en}
+            </Link>
+          ))}
+        </div>
+      ) : null}
 
       {progress ? (
         <Link
           to="/quran/$surahId"
           params={{ surahId: String(progress.surah_id) }}
-          className="mt-3 flex items-center justify-between rounded-2xl border border-gold/30 bg-gold-soft/30 px-4 py-3"
+          search={{ ayah: progress.ayah_number }}
+          className="mt-3.5 flex items-center justify-between rounded-2xl border border-gold/35 bg-gold-soft/35 px-4 py-3.5 transition hover:border-gold/60 active:scale-[0.99]"
         >
           <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">
+            <p className="text-[12px] font-medium text-muted-foreground">
               {t("quran.continue")} ·{" "}
               {prefs.language === "ar" ? progress.arabic_name || progress.surah_name : progress.surah_name}
             </p>
-            <p className="mt-1 truncate text-[13px] text-foreground/85">
+            <p className="mt-1 truncate text-[13.5px] font-medium text-foreground">
               {t("home.ayahOf", {
                 n: formatNumber(progress.ayah_number, prefs.language),
                 total: formatNumber(progress.total_ayahs, prefs.language),
               })}
             </p>
           </div>
-          <Sparkles
-            className="h-4 w-4 shrink-0"
-            strokeWidth={1.5}
-            style={{ color: "hsl(var(--gold))" }}
-          />
+          <Sparkles className="h-4 w-4 shrink-0 text-gold" strokeWidth={1.6} />
         </Link>
       ) : null}
 
@@ -122,14 +142,15 @@ function QuranIndexPage() {
           <button
             key={item.id}
             type="button"
+            aria-pressed={filter === item.id}
             onClick={() => setFilter(item.id)}
             className={
               filter === item.id
-                ? "shrink-0 rounded-full bg-primary px-4 py-1.5 text-[12px] text-primary-foreground"
-                : "shrink-0 rounded-full border border-border/70 px-4 py-1.5 text-[12px] text-muted-foreground transition hover:text-foreground"
+                ? "min-h-[40px] shrink-0 rounded-full bg-primary px-4 text-[12.5px] font-medium text-primary-foreground active:scale-95"
+                : "min-h-[40px] shrink-0 rounded-full border border-border/70 px-4 text-[12.5px] text-muted-foreground transition hover:text-foreground active:scale-95"
             }
           >
-            {item.label}
+            {prefs.language === "ar" ? item.ar : item.en}
           </button>
         ))}
       </div>
@@ -170,8 +191,9 @@ function QuranIndexPage() {
         </div>
       )}
 
-      <p className="mt-8 text-center text-[10px] tracking-[0.2em] text-muted-foreground/70">
-        محفوظة للقراءة دون اتصال · {editionLabel(prefs.translation, prefs.translation, prefs.language)}
+      <p className="mt-8 text-center text-[11.5px] text-muted-foreground">
+        {prefs.language === "ar" ? "محفوظة للقراءة دون اتصال" : "Cached for offline reading"} ·{" "}
+        {editionLabel(prefs.translation, prefs.translation, prefs.language)}
       </p>
       </div>
     </PullToRefresh>

@@ -10,11 +10,13 @@ import {
   DEFAULT_CUSTOM_TIMES,
   PRAYER_ORDER,
   formatHijri,
+  localDateStamp,
   nextPrayerFrom,
   prayerLabel,
   resolveTimings,
 } from "@/lib/prayer";
 import SelectSheet from "@/components/ui/SelectSheet";
+import PrayerSubNav from "@/components/prayer/PrayerSubNav";
 import { AZAN_PRAYERS, AZAN_VOICES, DEFAULT_AZAN_VOICE, azanUrl } from "@/lib/azan";
 import { digits, formatClock } from "@/lib/format";
 
@@ -42,14 +44,16 @@ function PrayerPage() {
   const [draft, setDraft] = useState(prefs.customTimes || DEFAULT_CUSTOM_TIMES);
   const azanAudioRef = useRef(null);
 
-  const playAzan = useCallback((voice) => {
+  const playAzan = useCallback(async (voice) => {
     try {
       azanAudioRef.current?.pause();
       const audio = new Audio(azanUrl(voice));
       azanAudioRef.current = audio;
-      audio.play().catch(() => toast.error("تعذّر تشغيل الأذان"));
+      await audio.play();
+      return true;
     } catch {
       toast.error("تعذّر تشغيل الأذان");
+      return false;
     }
   }, []);
 
@@ -63,6 +67,7 @@ function PrayerPage() {
 
   const coords = prefs.coords;
 
+  const dayStamp = now ? localDateStamp(now) : "";
   const { data, loading, error, reload } = useAsync(
     () =>
       coords
@@ -71,10 +76,11 @@ function PrayerPage() {
               latitude: coords.latitude,
               longitude: coords.longitude,
               method: prefs.prayerMethod,
+              date: dayStamp || localDateStamp(),
             },
           })
         : Promise.resolve(null),
-    [coords?.latitude, coords?.longitude, prefs.prayerMethod]
+    [coords?.latitude, coords?.longitude, prefs.prayerMethod, dayStamp]
   );
 
   const timings = useMemo(() => resolveTimings(data?.timings, prefs), [data, prefs]);
@@ -118,21 +124,40 @@ function PrayerPage() {
     }
     const id = window.setInterval(() => {
       const current = new Date();
-      const stamp = `${String(current.getHours()).padStart(2, "0")}:${String(current.getMinutes()).padStart(2, "0")}`;
-      const hit = PRAYER_ORDER.find((name) => (timings[name] || "").slice(0, 5) === stamp);
+      // Fire within a 2-minute catch-up window instead of an exact-minute match:
+      // throttled timers in backgrounded tabs routinely skip the target minute.
+      const hit = PRAYER_ORDER.find((name) => {
+        const raw = (timings[name] || "").slice(0, 5);
+        if (!/^\d{2}:\d{2}$/.test(raw)) return false;
+        const [h, m] = raw.split(":").map(Number);
+        const target = new Date(current);
+        target.setHours(h, m, 0, 0);
+        const elapsed = current - target;
+        return elapsed >= 0 && elapsed < 2 * 60 * 1000;
+      });
       if (!hit) return;
       const key = `sakina.azan.${current.toDateString()}.${hit}`;
       if (sessionStorage.getItem(key)) return;
-      sessionStorage.setItem(key, "1");
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         new Notification(`${prayerLabel(hit, t)} — سكينة`, { body: "حان وقت الصلاة." });
       }
-      playAzan((prefs.azanReciters || {})[hit] || DEFAULT_AZAN_VOICE);
+      const fallbackVoice = AZAN_VOICES.some((voice) => voice.id === prefs.azanVoice)
+        ? prefs.azanVoice
+        : DEFAULT_AZAN_VOICE;
+      const voice = (prefs.azanReciters || {})[hit] || fallbackVoice;
+      // Mark fired only after playback actually starts, so a blocked autoplay
+      // gets retried on the next tick inside the window.
+      playAzan(voice).then((played) => {
+        if (played) sessionStorage.setItem(key, "1");
+      });
     }, 30000);
     return () => window.clearInterval(id);
-  }, [prefs.azanEnabled, prefs.azanReciters, timings, t, playAzan]);
+  }, [prefs.azanEnabled, prefs.azanVoice, prefs.azanReciters, timings, t, playAzan]);
 
-  const next = useMemo(() => nextPrayerFrom(timings), [timings]);
+  const next = useMemo(
+    () => nextPrayerFrom(timings, now || undefined, data?.timezone),
+    [timings, now, data?.timezone]
+  );
 
   const countdown = useMemo(() => {
     if (!next || !now) return "";
@@ -150,8 +175,8 @@ function PrayerPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-6 sm:px-6 lg:pb-20">
-      <header className="animate-fade-up">
-        <p className="text-[10px] uppercase tracking-[0.32em] text-muted-foreground">
+      <header className="">
+        <p className="text-[12px] font-medium text-muted-foreground">
           {t("prayer.title")}
         </p>
         <h1 className="mt-2 font-display text-[30px] font-light tracking-tight sm:text-[36px]">
@@ -161,6 +186,8 @@ function PrayerPage() {
           {now ? formatHijri(now, prefs.language) : ""}
         </p>
       </header>
+
+      <PrayerSubNav className="mt-4" />
 
       {!coords && !prefs.useCustomTimes ? (
         <section className="card-soft mt-5 p-6 text-center">
@@ -190,29 +217,42 @@ function PrayerPage() {
                 onChange={(event) => setManualLat(event.target.value)}
                 placeholder={t("prayer.latitude")}
                 inputMode="decimal"
-                className="w-full rounded-xl border border-border/70 bg-background px-3 py-2 text-[13px]"
+                className="w-full rounded-xl border border-border/70 bg-background px-3 py-2 text-[16px] sm:text-[13px]"
               />
               <input
                 value={manualLng}
                 onChange={(event) => setManualLng(event.target.value)}
                 placeholder={t("prayer.longitude")}
                 inputMode="decimal"
-                className="w-full rounded-xl border border-border/70 bg-background px-3 py-2 text-[13px]"
+                className="w-full rounded-xl border border-border/70 bg-background px-3 py-2 text-[16px] sm:text-[13px]"
               />
               <button
                 type="button"
                 onClick={() => {
-                  const latitude = Number(manualLat);
-                  const longitude = Number(manualLng);
-                  if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
-                    update({
-                      coords: {
-                        latitude,
-                        longitude,
-                        label: `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`,
-                      },
-                    });
+                  const latText = manualLat.trim();
+                  const lngText = manualLng.trim();
+                  const latitude = Number(latText);
+                  const longitude = Number(lngText);
+                  if (
+                    !latText ||
+                    !lngText ||
+                    !Number.isFinite(latitude) ||
+                    !Number.isFinite(longitude) ||
+                    latitude < -90 ||
+                    latitude > 90 ||
+                    longitude < -180 ||
+                    longitude > 180
+                  ) {
+                    toast.error("أدخل إحداثيات صحيحة (خط العرض -90..90، خط الطول -180..180)");
+                    return;
                   }
+                  update({
+                    coords: {
+                      latitude,
+                      longitude,
+                      label: `${latitude.toFixed(2)}, ${longitude.toFixed(2)}`,
+                    },
+                  });
                 }}
                 className="rounded-xl bg-primary px-4 text-[12px] text-primary-foreground"
               >
@@ -230,7 +270,7 @@ function PrayerPage() {
             background: "radial-gradient(130% 120% at 8% 0%, #1a5741 0%, #0e3d2d 46%, #06231a 100%)",
           }}
         >
-          <p className="text-[10px] uppercase tracking-[0.3em] text-white/55">
+          <p className="text-[12px] font-medium text-white/55">
             {t("prayer.nextPrayer")}
           </p>
           <p className="mt-2 font-display text-[42px] font-light leading-none tabular-nums">
@@ -299,15 +339,15 @@ function PrayerPage() {
             onClick={() => update({ useCustomTimes: !prefs.useCustomTimes })}
             className={
               prefs.useCustomTimes
-                ? "relative mt-1 h-6 w-11 shrink-0 rounded-full bg-primary transition"
-                : "relative mt-1 h-6 w-11 shrink-0 rounded-full bg-border transition"
+                ? "relative mt-1 h-7 w-12 shrink-0 rounded-full bg-primary transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-['']"
+                : "relative mt-1 h-7 w-12 shrink-0 rounded-full bg-border transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-['']"
             }
           >
             <span
               className={
                 prefs.useCustomTimes
-                  ? "absolute top-0.5 h-5 w-5 translate-x-[22px] rounded-full bg-primary-foreground transition-transform"
-                  : "absolute top-0.5 h-5 w-5 translate-x-0.5 rounded-full bg-background transition-transform"
+                  ? "absolute start-1 top-1 h-5 w-5 rounded-full bg-primary-foreground transition-transform duration-200 ltr:translate-x-5 rtl:-translate-x-5"
+                  : "absolute start-1 top-1 h-5 w-5 translate-x-0 rounded-full bg-background transition-transform duration-200"
               }
             />
           </button>
@@ -352,7 +392,7 @@ function PrayerPage() {
       </section>
 
       <section className="card-soft mt-3 p-5">
-        <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">
+        <p className="text-[12px] font-medium text-muted-foreground">
           صوت الأذان لكل صلاة
         </p>
         <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
@@ -398,7 +438,7 @@ function PrayerPage() {
 
       {coords ? (
         <section className="card-soft mt-3 p-5">
-          <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">
+          <p className="text-[12px] font-medium text-muted-foreground">
             {t("prayer.method")}
           </p>
           <div className="mt-2">
@@ -442,15 +482,15 @@ function PrayerPage() {
               }}
               className={
                 prefs.azanEnabled
-                  ? "relative h-6 w-11 shrink-0 rounded-full bg-primary transition"
-                  : "relative h-6 w-11 shrink-0 rounded-full bg-border transition"
+                  ? "relative h-7 w-12 shrink-0 rounded-full bg-primary transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-['']"
+                  : "relative h-7 w-12 shrink-0 rounded-full bg-border transition-colors after:absolute after:-inset-y-2 after:inset-x-0 after:content-['']"
               }
             >
               <span
                 className={
                   prefs.azanEnabled
-                    ? "absolute top-0.5 h-5 w-5 translate-x-[22px] rounded-full bg-primary-foreground transition-transform"
-                    : "absolute top-0.5 h-5 w-5 translate-x-0.5 rounded-full bg-background transition-transform"
+                    ? "absolute start-1 top-1 h-5 w-5 rounded-full bg-primary-foreground transition-transform duration-200 ltr:translate-x-5 rtl:-translate-x-5"
+                    : "absolute start-1 top-1 h-5 w-5 translate-x-0 rounded-full bg-background transition-transform duration-200"
                 }
               />
             </button>

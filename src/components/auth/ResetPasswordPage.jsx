@@ -6,9 +6,12 @@ import { AuthLayout } from "@/components/auth/AuthLayout";
 import { AuthError, SubmitButton } from "@/components/auth/parts";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { usePrefs } from "@/lib/prefs";
 
-// The /reset-password page; the reset email links here with ?token=.
+// The /reset-password page for local device accounts.
 export function ResetPasswordPage() {
+  const { prefs } = usePrefs();
+  const isAr = prefs.language !== "en";
   // Read raw: the router's search parser would turn an all-digit token into a number.
   const token = new URLSearchParams(window.location.search).get("token");
   const [password, setPassword] = useState("");
@@ -20,7 +23,7 @@ export function ResetPasswordPage() {
     e.preventDefault();
     setError("");
     if (password !== confirm) {
-      setError("Passwords do not match");
+      setError(isAr ? "كلمتا المرور غير متطابقتين" : "Passwords do not match");
       return;
     }
     setBusy(true);
@@ -28,7 +31,7 @@ export function ResetPasswordPage() {
       await account.auth.resetPassword({ resetToken: token, newPassword: password });
       window.location.href = "/login";
     } catch (err) {
-      setError(err.message || "Failed to reset password");
+      setError(err?.message || (isAr ? "تعذّر تحديث كلمة المرور" : "Failed to reset password"));
       setBusy(false);
     }
   }
@@ -37,38 +40,64 @@ export function ResetPasswordPage() {
     return (
       <AuthLayout
         icon={AlertTriangle}
-        title="Invalid reset link"
-        subtitle="This password reset link is missing or invalid"
+        title={isAr ? "رابط إعادة التعيين غير صالح" : "Invalid reset link"}
+        subtitle={isAr ? "رمز إعادة التعيين مفقود أو منتهي الصلاحية" : "This reset token is missing or expired"}
         footer={
           <Link to="/forgot-password" className="font-medium text-primary hover:underline">
-            Request a new link
+            {isAr ? "ابدأ من جديد" : "Start again"}
           </Link>
         }
       >
-        <p className="text-center text-sm text-foreground">The link you used appears to be incomplete. Please request a new password reset email.</p>
+        <p className="text-center text-sm text-foreground">
+          {isAr
+            ? "ارجع إلى صفحة استعادة كلمة المرور وأدخل بريدك المحلي مرة أخرى."
+            : "Return to the reset page and enter your local email again."}
+        </p>
       </AuthLayout>
     );
   }
   return (
-    <AuthLayout icon={Lock} title="New password" subtitle="Enter your new password below">
+    <AuthLayout
+      icon={Lock}
+      title={isAr ? "كلمة مرور جديدة" : "New password"}
+      subtitle={isAr ? "أدخل كلمة المرور الجديدة أدناه" : "Enter your new password below"}
+    >
       <AuthError>{error}</AuthError>
       <form onSubmit={submit} className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="reset-password">New password</Label>
+          <Label htmlFor="reset-password">{isAr ? "كلمة المرور الجديدة" : "New password"}</Label>
           <div className="relative">
-            <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input id="reset-password" type="password" autoComplete="new-password" autoFocus placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} className="h-12 pl-10" required />
+            <Lock className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              id="reset-password"
+              type="password"
+              autoComplete="new-password"
+              placeholder="••••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="h-12 ps-10 text-[16px] sm:text-sm"
+              required
+            />
           </div>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="reset-confirm">Confirm password</Label>
+          <Label htmlFor="reset-confirm">{isAr ? "تأكيد كلمة المرور" : "Confirm password"}</Label>
           <div className="relative">
-            <Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input id="reset-confirm" type="password" autoComplete="new-password" placeholder="••••••••" value={confirm} onChange={(e) => setConfirm(e.target.value)} className="h-12 pl-10" required />
+            <Lock className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input
+              id="reset-confirm"
+              type="password"
+              autoComplete="new-password"
+              placeholder="••••••••"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              className="h-12 ps-10 text-[16px] sm:text-sm"
+              required
+            />
           </div>
         </div>
-        <SubmitButton busy={busy} busyLabel="Resetting...">
-          Reset password
+        <SubmitButton busy={busy} busyLabel={isAr ? "جارٍ التحديث..." : "Resetting..."}>
+          {isAr ? "حفظ كلمة المرور" : "Reset password"}
         </SubmitButton>
       </form>
     </AuthLayout>

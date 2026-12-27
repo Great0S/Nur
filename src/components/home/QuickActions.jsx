@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { motion } from "framer-motion";
 import { BookOpen, CalendarDays, Compass, Disc3, Fingerprint, Library } from "lucide-react";
 import { usePrefs } from "@/lib/prefs";
 
@@ -16,24 +17,31 @@ export default function QuickActions() {
 
   return (
     <section>
-      <h2
-        className="mb-3 text-[11px] uppercase tracking-[0.26em]"
-        style={{ color: "hsl(var(--gold))" }}
-      >
+      <h2 className="mb-3 text-[12px] font-medium text-gold-ink">
         {t("home.quickActions")}
       </h2>
-      <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-        {ACTIONS.map((action) => (
-          <Link
+      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6 sm:gap-3">
+        {ACTIONS.map((action, index) => (
+          <motion.div
             key={action.to}
-            to={action.to}
-            className="glass-scene group flex aspect-square flex-col items-center justify-center gap-2.5 rounded-[24px] transition duration-300 hover:-translate-y-0.5 hover:border-gold/50"
+            initial={{ opacity: 0, y: 12 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.35, delay: index * 0.04, ease: [0.22, 1, 0.36, 1] }}
+            whileTap={{ scale: 0.94 }}
           >
-            <action.icon className="h-6 w-6 text-scene-ink" strokeWidth={1.4} />
-            <span className="text-[12px] tracking-wide text-scene-ink/75 transition group-hover:text-scene-ink">
-              {t(action.key)}
-            </span>
-          </Link>
+            <Link
+              to={action.to}
+              className="surface-tile group flex aspect-square flex-col items-center justify-center gap-2 p-2 text-center transition hover:border-gold/55"
+            >
+              <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-secondary/80 text-primary transition group-hover:bg-gold-soft/55 group-hover:text-gold-ink">
+                <action.icon className="h-5 w-5" strokeWidth={1.6} />
+              </span>
+              <span className="max-w-full truncate text-[12px] font-medium text-foreground">
+                {t(action.key)}
+              </span>
+            </Link>
+          </motion.div>
         ))}
       </div>
     </section>

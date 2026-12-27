@@ -32,17 +32,34 @@ function SavedPage() {
     return item.kind === filter;
   });
 
-  const remove = async (id) => {
-    await account.entities.Bookmark.delete(id);
-    toast.success("تمت الإزالة");
-    reload();
+  const remove = async (item) => {
+    try {
+      await account.entities.Bookmark.delete(item.id);
+      reload();
+      toast("تمت الإزالة", {
+        action: {
+          label: "تراجع",
+          onClick: async () => {
+            try {
+              const { id: _id, created_by_id: _o, created_date: _c, updated_date: _u, ...rest } = item;
+              await account.entities.Bookmark.create(rest);
+              reload();
+            } catch {
+              toast.error("تعذّر التراجع");
+            }
+          },
+        },
+      });
+    } catch {
+      toast.error("تعذّرت الإزالة");
+    }
   };
 
   return (
     <PullToRefresh onRefresh={reload}>
       <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-6 sm:px-6 lg:pb-20">
       <header>
-        <p className="text-[10px] uppercase tracking-[0.32em] text-muted-foreground">المحفوظات</p>
+        <p className="text-[12px] font-medium text-muted-foreground">المحفوظات</p>
         <h1 className="mt-2 font-display text-[30px] font-light tracking-tight">رفّك الهادئ.</h1>
       </header>
 
@@ -88,16 +105,16 @@ function SavedPage() {
           {filtered.map((item) => (
             <article key={item.id} className="card-soft p-4">
               <div className="flex items-start justify-between gap-3">
-                <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+                <p className="text-[12px] font-medium text-muted-foreground">
                   {item.reference}
                 </p>
                 <button
                   type="button"
-                  onClick={() => remove(item.id)}
+                  onClick={() => remove(item)}
                   aria-label="إزالة الحفظ"
-                  className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition hover:text-destructive"
+                  className="flex h-11 w-11 -m-2 items-center justify-center rounded-full text-muted-foreground transition hover:text-destructive active:scale-95"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </div>
 

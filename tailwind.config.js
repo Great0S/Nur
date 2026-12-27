@@ -3,6 +3,7 @@ import animate from "tailwindcss-animate";
 /** @type {import('tailwindcss').Config} */
 export default {
     darkMode: ["class"],
+    future: { hoverOnlyWhenSupported: true },
     content: ["./index.html", "./src/**/*.{ts,tsx,js,jsx}"],
   theme: {
   	extend: {
@@ -41,11 +42,14 @@ export default {
   			},
   			gold: {
   				DEFAULT: 'hsl(var(--gold))',
-  				soft: 'hsl(var(--gold-soft))'
+  				ink: 'hsl(var(--gold-ink))',
+  				soft: 'hsl(var(--gold-soft))',
+  				foreground: 'hsl(var(--gold-foreground))'
   			},
   			scene: {
   				ink: 'hsl(var(--scene-ink))',
-  				veil: 'hsl(var(--scene-veil))'
+  				veil: 'hsl(var(--scene-veil))',
+  				gold: 'hsl(var(--scene-gold))'
   			},
   			destructive: {
   				DEFAULT: 'hsl(var(--destructive))',

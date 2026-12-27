@@ -37,22 +37,31 @@ function trackFrom(item, partIndex) {
 // surah runs on as a single recitation instead of starting a fresh file (and a
 // fresh network request) at every ayah boundary.
 export function PlayerProvider({ children }) {
-  const { prefs } = usePrefs();
+  const { prefs, update: updatePrefs } = usePrefs();
   const [queue, setQueue] = useState([]);
   const [index, setIndex] = useState(0);
   const [part, setPart] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [loop, setLoop] = useState(false);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeedState] = useState(() => {
+    const saved = Number(prefs.playbackSpeed);
+    return Number.isFinite(saved) && saved >= 0.5 && saved <= 2 ? saved : 1;
+  });
   const [sleepAt, setSleepAt] = useState(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [loadToken, setLoadToken] = useState(0);
+  const [volume, setVolumeState] = useState(() => {
+    const saved = Number(prefs.playerVolume);
+    return Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : 1;
+  });
+  const [audioError, setAudioError] = useState("");
   const audioARef = useRef(null);
   const audioBRef = useRef(null);
   const activeKeyRef = useRef("a");
   const loadedRef = useRef({ a: "", b: "" });
   const sourceUrlRef = useRef({ a: "", b: "" });
+  const sourceMetaRef = useRef({ a: null, b: null });
   const fadedRef = useRef({ a: "", b: "" });
   const fadeTimersRef = useRef({ a: 0, b: 0 });
   const trackRef = useRef(null);
@@ -63,10 +72,39 @@ export function PlayerProvider({ children }) {
   const speedRef = useRef(speed);
   const isPlayingRef = useRef(isPlaying);
   const warmedRef = useRef(new Set());
+  const errorStreakRef = useRef(0);
+  const prefsSpeedSyncedRef = useRef(false);
   // Both come from the reader's own settings: nothing about the transition is
   // fixed in the player.
   const fadeRef = useRef(Number(prefs.ayahFadeMs) || 0);
   const continuousRef = useRef(prefs.continuousPlayback !== false);
+
+  useEffect(() => {
+    if (!prefs.ready || prefsSpeedSyncedRef.current) return;
+    prefsSpeedSyncedRef.current = true;
+    const saved = Number(prefs.playbackSpeed);
+    if (Number.isFinite(saved) && saved >= 0.5 && saved <= 2) setSpeedState(saved);
+    const savedVolume = Number(prefs.playerVolume);
+    if (Number.isFinite(savedVolume)) setVolumeState(Math.min(1, Math.max(0, savedVolume)));
+  }, [prefs.ready, prefs.playbackSpeed, prefs.playerVolume]);
+
+  const setVolume = useCallback((nextVolume) => {
+    const clamped = Math.min(1, Math.max(0, Number(nextVolume) || 0));
+    setVolumeState(clamped);
+    updatePrefs({ playerVolume: clamped });
+    [audioARef.current, audioBRef.current].forEach((audio) => {
+      if (audio) audio.volume = clamped;
+    });
+  }, [updatePrefs]);
+
+  const setSpeed = useCallback(
+    (nextSpeed) => {
+      const clamped = Math.min(2, Math.max(0.5, Number(nextSpeed) || 1));
+      setSpeedState(clamped);
+      updatePrefs?.({ playbackSpeed: clamped });
+    },
+    [updatePrefs]
+  );
 
   const audioFor = (key) => (key === "a" ? audioARef.current : audioBRef.current);
   const activeAudio = () => audioFor(activeKeyRef.current);
@@ -83,7 +121,7 @@ export function PlayerProvider({ children }) {
   const resetVolume = (key) => {
     clearFade(key);
     const element = audioFor(key);
-    if (element) element.volume = 1;
+    if (element) element.volume = volume;
   };
 
   // An ayah saved for offline listening plays from its local copy; anything else
@@ -92,11 +130,12 @@ export function PlayerProvider({ children }) {
   // never wait on device storage, or the element ends up sounding the previous
   // file while the queue walks on. A saved copy replaces it only if it is ready
   // before the verse has started.
-  const setSource = (key, url) => {
+  const setSource = (key, url, meta = null) => {
     const element = audioFor(key);
     if (!element || !url) return;
     loadedRef.current[key] = url;
     sourceUrlRef.current[key] = url;
+    sourceMetaRef.current[key] = meta;
     fadedRef.current[key] = "";
     resetVolume(key);
     element.preload = "auto";
@@ -119,16 +158,16 @@ export function PlayerProvider({ children }) {
     clearFade(key);
     const ms = fadeRef.current;
     if (!ms) {
-      element.volume = 1;
+      element.volume = volume;
       return;
     }
     const started = performance.now();
     element.volume = 0;
     fadeTimersRef.current[key] = window.setInterval(() => {
       const progress = Math.min(1, (performance.now() - started) / ms);
-      element.volume = progress;
+      element.volume = progress * volume;
       if (progress >= 1) {
-        element.volume = 1;
+        element.volume = volume;
         clearFade(key);
       }
     }, 16);
@@ -147,11 +186,12 @@ export function PlayerProvider({ children }) {
   const warmAhead = (entry, fromPart) => {
     const parts = entry?.parts || [];
     const until = Math.min(parts.length, fromPart + WARM_AHEAD);
+    if (warmedRef.current.size > 64) warmedRef.current.clear();
     for (let i = fromPart + 1; i < until; i += 1) {
       const url = parts[i]?.url;
-      if (!url || warmedRef.current.has(url)) continue;
+      if (!url || warmedRef.current.has(url) || peekPlayableUrl(url)) continue;
       warmedRef.current.add(url);
-      fetch(url, { mode: "no-cors" }).catch(() => {});
+      resolvePlayableUrl(url).catch(() => {});
     }
   };
   queueRef.current = queue;
@@ -202,8 +242,12 @@ export function PlayerProvider({ children }) {
 
   const enqueueAndPlay = useCallback((items) => {
     if (!items || items.length === 0) return;
+    // Build from the ref (synced immediately) so two calls in one tick
+    // cannot both compute the same start index.
     const start = queueRef.current.length;
-    setQueue((current) => [...current, ...items]);
+    const nextQueue = [...queueRef.current, ...items];
+    queueRef.current = nextQueue;
+    setQueue(nextQueue);
     setIndex(start);
     setPart(0);
     setIsPlaying(true);
@@ -212,6 +256,14 @@ export function PlayerProvider({ children }) {
   const replaceQueue = useCallback((items) => {
     if (!items || items.length === 0) return;
     setQueue(items);
+    const maxIndex = items.length - 1;
+    if (indexRef.current > maxIndex) {
+      setIndex(maxIndex);
+      setPart(0);
+    } else {
+      const partsLen = items[indexRef.current]?.parts?.length || 0;
+      if (partsLen > 0 && partRef.current >= partsLen) setPart(partsLen - 1);
+    }
   }, []);
 
   // Starting the sound inside the press itself is what browsers (and Android
@@ -242,10 +294,16 @@ export function PlayerProvider({ children }) {
   const pause = useCallback(() => setIsPlaying(false), []);
   const clear = useCallback(() => {
     stopSpeaking();
+    warmedRef.current.clear();
+    errorStreakRef.current = 0;
+    sourceMetaRef.current = { a: null, b: null };
     setQueue([]);
     setIndex(0);
     setPart(0);
+    setCurrentTime(0);
+    setDuration(0);
     setIsPlaying(false);
+    setAudioError("");
     setSleepAt(null);
   }, []);
 
@@ -284,19 +342,50 @@ export function PlayerProvider({ children }) {
   }, []);
 
   const jumpTo = useCallback((nextIndex, startPartAt = 0) => {
-    setIndex(nextIndex);
+    const length = queueRef.current.length;
+    if (!length) return;
+    setIndex(Math.min(Math.max(nextIndex, 0), length - 1));
     setPart(startPartAt);
   }, []);
 
   const removeAt = useCallback((removeIndex) => {
-    setQueue((current) => current.filter((_, position) => position !== removeIndex));
-    setIndex((current) => (removeIndex < current ? current - 1 : current));
+    const items = queueRef.current;
+    const currentIndex = indexRef.current;
+    const nextItems = items.filter((_, position) => position !== removeIndex);
+    queueRef.current = nextItems;
+    setQueue(nextItems);
+    if (removeIndex < currentIndex) {
+      setIndex(currentIndex - 1);
+    } else if (removeIndex === currentIndex) {
+      // The playing entry is gone: the next entry shifts into this slot and
+      // starts at its first part. Removing the last entry stops instead of
+      // leaving the index dangling past the end with isPlaying still true
+      // (which would autoplay whatever is added next).
+      setPart(0);
+      if (nextItems.length === 0) {
+        setIndex(0);
+        setIsPlaying(false);
+      } else if (removeIndex >= nextItems.length) {
+        setIndex(nextItems.length - 1);
+        setIsPlaying(false);
+      }
+    }
   }, []);
 
   const seek = useCallback((time) => {
     const audio = activeAudio();
-    if (audio) audio.currentTime = time;
-    setCurrentTime(time);
+    const numeric = Number(time);
+    if (!Number.isFinite(numeric)) return;
+    const cap = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Infinity;
+    const clamped = Math.min(cap, Math.max(0, numeric));
+    if (audio && audio.readyState > 0) {
+      try {
+        audio.currentTime = clamped;
+      } catch {
+        /* browser rejected seek before metadata */
+      }
+    }
+    setCurrentTime(clamped);
   }, []);
 
   const setSleepTimer = useCallback((minutes) => {
@@ -311,14 +400,24 @@ export function PlayerProvider({ children }) {
     const key = idleKey();
     const other = audioFor(key);
     if (!other || loadedRef.current[key] === url) return;
-    setSource(key, url);
-  }, [nextTarget?.url]);
+    const nextItem = queueRef.current[nextTarget.index];
+    const nextPart = nextItem?.parts?.[nextTarget.part];
+    setSource(
+      key,
+      url,
+      nextPart
+        ? { globalNumber: nextPart.globalNumber, surahId: nextItem?.surahId, ayah: nextPart.ayah }
+        : null
+    );
+  }, [nextTarget?.url, nextTarget?.index, nextTarget?.part]);
 
   useEffect(() => {
     const audio = activeAudio();
     const other = idleAudio();
     if (!audio) return;
+    audio.volume = volume;
     if (!track) {
+      setIsPlaying(false);
       audioARef.current?.pause();
       audioBRef.current?.pause();
       audioARef.current?.removeAttribute("src");
@@ -339,18 +438,25 @@ export function PlayerProvider({ children }) {
         stopSpeaking();
         return;
       }
-      speak(track.speech, "ar-SA", step);
+      // speak() returns false where speechSynthesis is unavailable; without
+      // this the UI sits on "playing" in silence forever (onend never fires).
+      if (!speak(track.speech, "ar-SA", step)) setIsPlaying(false);
       return;
     }
     // Only a change of track loads a new source: a part already waiting in this
     // element (the hand-off from the other one) plays the moment it is asked to.
     if (loadedRef.current[activeKeyRef.current] !== track.url) {
-      setSource(activeKeyRef.current, track.url);
+      setSource(activeKeyRef.current, track.url, {
+        globalNumber: track.globalNumber,
+        surahId: track.surahId,
+        ayah: track.ayah,
+      });
       setCurrentTime(0);
       setDuration(0);
     }
     audio.playbackRate = speed;
     if (isPlaying) {
+      setAudioError("");
       warmAhead(queueRef.current[indexRef.current], partRef.current);
       if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration);
       startPart(activeKeyRef.current, track.url);
@@ -368,20 +474,71 @@ export function PlayerProvider({ children }) {
       audio.pause();
       other?.pause();
     }
-  }, [track, isPlaying, speed, step, loadToken]);
+  }, [track, isPlaying, speed, step, loadToken, volume]);
 
   useEffect(() => {
     if (!sleepAt) return undefined;
+    const check = () => {
+      if (Date.now() >= sleepAt) {
+        setIsPlaying(false);
+        stopSpeaking();
+        setSleepAt(null);
+      }
+    };
     const remaining = Math.max(0, sleepAt - Date.now());
-    const id = window.setTimeout(() => {
-      setIsPlaying(false);
-      stopSpeaking();
-      setSleepAt(null);
-    }, remaining);
-    return () => window.clearTimeout(id);
+    const id = window.setTimeout(check, remaining);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(id);
+      document.removeEventListener("visibilitychange", check);
+    };
   }, [sleepAt]);
 
+  // Wire OS lock-screen / notification / headset controls on Android, iOS, and desktop.
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return undefined;
+    const session = navigator.mediaSession;
+    if (!track) {
+      session.metadata = null;
+      session.playbackState = "none";
+      return undefined;
+    }
+    try {
+      if (typeof window !== "undefined" && typeof window.MediaMetadata === "function") {
+        session.metadata = new window.MediaMetadata({
+          title: track.title || "Sakina",
+          artist: track.subtitle || "Sakina",
+          album: track.kind === "hadith" ? "Hadith" : "Quran",
+        });
+      }
+      session.playbackState = isPlaying ? "playing" : "paused";
+      session.setActionHandler("play", () => setIsPlaying(true));
+      session.setActionHandler("pause", () => setIsPlaying(false));
+      session.setActionHandler("previoustrack", prev);
+      session.setActionHandler("nexttrack", next);
+      session.setActionHandler("seekto", (details) => {
+        if (typeof details?.seekTime === "number") seek(details.seekTime);
+      });
+    } catch {
+      /* browser/WebView rejected unsupported MediaSession handler */
+    }
+    return undefined;
+  }, [track, isPlaying, prev, next, seek]);
+
+  // Unmount cleanup so no fade interval or audio continues after provider teardown.
+  useEffect(
+    () => () => {
+      clearFade("a");
+      clearFade("b");
+      audioARef.current?.pause();
+      audioBRef.current?.pause();
+      stopSpeaking();
+    },
+    []
+  );
+
   const handleEnded = () => {
+    errorStreakRef.current = 0;
     // An element holding no file cannot have finished a verse. Ignoring a stray
     // end event here is what keeps the queue from racing through the surah.
     const ended = activeAudio();
@@ -420,6 +577,12 @@ export function PlayerProvider({ children }) {
         promise.catch(() => {
           // A WebView can refuse the element that was never pressed: carry on in
           // the one that has already been allowed to sound instead of stopping.
+          other.pause();
+          try {
+            other.currentTime = 0;
+          } catch {
+            /* ignore */
+          }
           activeKeyRef.current = key === "a" ? "b" : "a";
           loadedRef.current[activeKeyRef.current] = "";
           setIndex(target.index);
@@ -448,7 +611,7 @@ export function PlayerProvider({ children }) {
       resume();
       return;
     }
-    const current = trackRef.current;
+    const current = sourceMetaRef.current[key] || (audio === activeAudio() ? trackRef.current : null);
     // A reciter can be missing an ayah or two: the same verse from the default
     // reciter keeps the surah going instead of leaving it silent.
     if (current?.globalNumber && current?.surahId && !src.includes("/quran/audio/")) {
@@ -458,19 +621,29 @@ export function PlayerProvider({ children }) {
         "128"
       );
       if (src !== safe) {
-        setSource(key, safe);
+        setSource(key, safe, current);
         resume();
         return;
       }
     }
+    setAudioError("Could not load this recitation. Check your connection and retry.");
     // Nothing left to try for this verse: move on rather than stop the surah.
+    // But a dead network would otherwise cascade-skip the whole queue in a
+    // blink; stop after a short streak of consecutive failures instead.
     if (audio !== activeAudio()) return;
+    errorStreakRef.current += 1;
+    if (errorStreakRef.current >= 5) {
+      errorStreakRef.current = 0;
+      setIsPlaying(false);
+      return;
+    }
     if (isPlayingRef.current) step();
     else setIsPlaying(false);
   };
 
   const audioProps = (key) => ({
     preload: "auto",
+    volume,
     onTimeUpdate: (event) => {
       if (key !== activeKeyRef.current) return;
       setCurrentTime(event.currentTarget.currentTime);
@@ -499,6 +672,8 @@ export function PlayerProvider({ children }) {
       sleepAt,
       currentTime,
       duration,
+      volume,
+      audioError,
       progress: duration > 0 ? currentTime / duration : 0,
       playQueue,
       playItem,
@@ -515,6 +690,7 @@ export function PlayerProvider({ children }) {
       seek,
       setLoop,
       setSpeed,
+      setVolume,
       setSleepTimer,
     }),
     [
@@ -529,6 +705,8 @@ export function PlayerProvider({ children }) {
       sleepAt,
       currentTime,
       duration,
+      volume,
+      audioError,
       playQueue,
       playItem,
       enqueue,
@@ -542,6 +720,8 @@ export function PlayerProvider({ children }) {
       jumpTo,
       removeAt,
       seek,
+      setSpeed,
+      setVolume,
       setSleepTimer,
     ]
   );

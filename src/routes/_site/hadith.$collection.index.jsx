@@ -30,7 +30,7 @@ function HadithCollectionPage() {
         <ChevronLeft className="h-3.5 w-3.5 rotate-180" /> المكتبة
       </Link>
 
-      <header className="mt-4 animate-fade-up">
+      <header className="mt-4">
         <h1 className="font-arabic text-[26px] font-light tracking-tight sm:text-[32px]">
           {collectionLabel(collection, data?.name, prefs.language)}
         </h1>

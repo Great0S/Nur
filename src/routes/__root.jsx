@@ -19,7 +19,7 @@ export const Route = createRootRoute({
         content:
           "Sakina is a calm, distraction-free companion for the Quran, prayer times and authentic hadith.",
       },
-      { name: "theme-color", content: "#0d3b2c" },
+      { name: "theme-color", content: "#faf8f5" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -52,10 +52,13 @@ function RootComponent() {
   );
 }
 
+const PREPAINT_SCRIPT = `(function(){try{var d=document.documentElement;var t=localStorage.getItem("sakina.theme");if(!t&&matchMedia("(prefers-color-scheme: dark)").matches)t="dark";if(t==="dark"||t==="amoled"||t==="light"){d.setAttribute("data-theme",t);d.classList.toggle("dark",t!=="light");d.style.colorScheme=t==="light"?"light":"dark";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="amoled"?"#000000":t==="dark"?"#0e1514":"#faf8f5");}var p=JSON.parse(localStorage.getItem("sakina.prefs")||"{}");var l=p.language==="en"?"en":"ar";d.lang=l;d.dir=l==="ar"?"rtl":"ltr";}catch(e){}})();`;
+
 function RootDocument({ children }) {
   return (
-    <html lang="en" data-theme="light">
+    <html lang="ar" dir="rtl" data-theme="light" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: PREPAINT_SCRIPT }} />
         <HeadContent />
       </head>
       <body data-react-root="true">

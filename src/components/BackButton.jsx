@@ -24,7 +24,7 @@ export default function BackButton({ fallback = "/", label = "رجوع", classNa
         className
       )}
     >
-      <ChevronRight className="h-5 w-5" strokeWidth={1.7} />
+      <ChevronRight className="h-5 w-5 ltr:rotate-180" strokeWidth={1.7} />
     </button>
   );
 }

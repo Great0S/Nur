@@ -31,7 +31,7 @@ export default function SuggestionList({ term, results, loading, onPick }) {
   return (
     <div className="overflow-hidden rounded-2xl border border-border/70 bg-popover shadow-[0_24px_60px_-30px_rgba(8,40,30,0.45)]">
       <div className="flex items-center justify-between border-b border-border/50 px-3.5 py-2">
-        <p className="text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+        <p className="text-[12px] font-medium text-muted-foreground">
           {t("search.suggestions")}
         </p>
         {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : null}
@@ -40,7 +40,7 @@ export default function SuggestionList({ term, results, loading, onPick }) {
       <div className="max-h-[60vh] overflow-y-auto">
         {quran.length ? (
           <div className="border-b border-border/40 py-1.5">
-            <p className="flex items-center gap-1.5 px-3.5 py-1 text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground">
+            <p className="flex items-center gap-1.5 px-3.5 py-1 text-[11px] font-medium text-muted-foreground">
               <BookOpen className="h-3 w-3" /> {t("search.quran")}
             </p>
             {quran.map((match) => (
@@ -76,7 +76,7 @@ export default function SuggestionList({ term, results, loading, onPick }) {
 
         {hadith.length ? (
           <div className="py-1.5">
-            <p className="flex items-center gap-1.5 px-3.5 py-1 text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground">
+            <p className="flex items-center gap-1.5 px-3.5 py-1 text-[11px] font-medium text-muted-foreground">
               <Library className="h-3 w-3" /> {t("search.hadith")}
             </p>
             {hadith.map((match) => (

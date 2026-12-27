@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,10 +8,12 @@ import {
   Eye,
   Headphones,
   Loader2,
-  MoreVertical,
+  Pause,
+  Play,
   Settings2,
   Sparkles,
   Type,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { account } from "@/lib/account";
@@ -45,6 +47,7 @@ function ReaderPage() {
   const { prefs, update } = usePrefs();
   const { isAuthenticated } = useAuth();
   const player = usePlayer();
+  const navigate = useNavigate();
 
   const [selected, setSelected] = useState(null);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -53,9 +56,9 @@ function ReaderPage() {
   const [noteDraft, setNoteDraft] = useState("");
   const [barHidden, setBarHidden] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
-  const [scrollPercent, setScrollPercent] = useState(0);
+  const progressRef = useRef(null);
   const [currentAyah, setCurrentAyah] = useState(1);
-  const savedRef = useRef(0);
+  const savedRef = useRef("");
 
   const tafsirEdition = prefs.tafsir || "ar.muyassar";
   const view = prefs.quranView || "list";
@@ -83,10 +86,11 @@ function ReaderPage() {
     { initial: [] }
   );
 
-  // The basmala is printed once above the surah, so it is dropped from the verse
-  // text itself; an ayah that is only the basmala leaves nothing to show.
+  // The basmala is printed once above every surah except Al-Fatiha, where it IS
+  // ayah 1 and must stay selectable, playable, and bookmarkable.
   const viewSurah = useMemo(() => {
     if (!surah) return null;
+    if (surah.number === 1) return surah;
     return {
       ...surah,
       ayahs: surah.ayahs
@@ -118,7 +122,12 @@ function ReaderPage() {
       window.requestAnimationFrame(() => {
         const y = window.scrollY;
         const height = document.documentElement.scrollHeight - window.innerHeight;
-        setScrollPercent(height > 0 ? Math.min(100, (y / height) * 100) : 0);
+        // Drive the progress bar by ref: setState here re-rendered all ayahs
+        // on every scroll frame. transform (not width) avoids layout work.
+        if (progressRef.current) {
+          const pct = height > 0 ? Math.min(1, y / height) : 0;
+          progressRef.current.style.transform = `scaleX(${pct})`;
+        }
         if (Math.abs(y - lastY) > 18) {
           setBarHidden(y > lastY && y > 120);
           lastY = y;
@@ -126,42 +135,56 @@ function ReaderPage() {
         ticking = false;
       });
     };
+    if (progressRef.current) progressRef.current.style.transform = "scaleX(0)";
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+  }, [id]);
 
+  // Track the ayah under the probe line with an observer; saves are keyed by
+  // surah+ayah so navigating to another surah never inherits a stale guard.
   useEffect(() => {
-    if (!surah) return undefined;
-    const timer = window.setInterval(() => {
-      const nodes = Array.from(document.querySelectorAll("[data-ayah]"));
-      if (!nodes.length) return;
-      const probe = window.scrollY + 220;
-      let visible = 1;
-      for (const node of nodes) {
-        if (node.offsetTop <= probe) visible = Number(node.dataset.ayah);
-        else break;
-      }
-      setCurrentAyah(visible);
-      if (visible !== savedRef.current) {
-        savedRef.current = visible;
-        saveProgress(
-          {
-            kind: "quran",
-            surah_id: surah.number,
-            surah_name: surah.englishName,
-            arabic_name: surah.name,
-            ayah_number: visible,
-            total_ayahs: surah.ayahCount,
-          },
-          isAuthenticated
-        );
-      }
-    }, 3000);
-    return () => window.clearInterval(timer);
+    if (!surah || typeof IntersectionObserver === "undefined") return undefined;
+    const nodes = document.querySelectorAll("[data-ayah]");
+    if (!nodes.length) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const visible = Number(entry.target.dataset.ayah);
+          if (!visible) continue;
+          setCurrentAyah(visible);
+          const key = `${surah.number}:${visible}`;
+          if (key !== savedRef.current) {
+            savedRef.current = key;
+            saveProgress(
+              {
+                kind: "quran",
+                surah_id: surah.number,
+                surah_name: surah.englishName,
+                arabic_name: surah.name,
+                ayah_number: visible,
+                total_ayahs: surah.ayahCount,
+              },
+              isAuthenticated
+            );
+          }
+        }
+      },
+      { rootMargin: "-220px 0px -72% 0px", threshold: 0 }
+    );
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
   }, [surah, isAuthenticated]);
 
   const playingAyah =
     player.track && player.track.surahId === id ? player.track.ayah : null;
+
+  // Stable callback identity so memoized AyahBlock rows do not re-render when
+  // unrelated reader state (scroll bar, settings sheets) changes.
+  const handleSelect = useCallback((picked) => {
+    setSelected(picked);
+    setActionsOpen(true);
+  }, []);
 
   const handleAction = useCallback(
     async (action, ayah) => {
@@ -225,7 +248,7 @@ function ReaderPage() {
         toast.success("ظهر التفسير تحت كل آية");
       } else if (action === "hadith") {
         const term = (ayah.text || "").split(" ").slice(0, 3).join(" ");
-        window.location.assign(`/search?q=${encodeURIComponent(term)}`);
+        navigate({ to: "/search", search: { q: term } });
       } else if (action === "google") {
         window.open(
           `https://www.google.com/search?q=${encodeURIComponent(`${surah?.englishName} ${surah?.number}:${ayah.ayah} tafsir`)}`,
@@ -294,9 +317,10 @@ function ReaderPage() {
 
   if (!surah) return null;
 
+  const readingBg = prefs.readingBackground === "sepia" ? "sepia" : undefined;
   const backgroundStyle =
     prefs.readingBackground === "sepia"
-      ? { backgroundColor: "hsl(38 40% 94%)" }
+      ? undefined
       : prefs.readingBackground === "plain"
         ? { backgroundColor: "hsl(var(--background))" }
         : {
@@ -305,10 +329,10 @@ function ReaderPage() {
           };
 
   return (
-    <div className="min-h-screen" style={backgroundStyle}>
+    <div className="min-h-[100dvh]" data-reading-bg={readingBg} style={backgroundStyle}>
       <div
         className="fixed inset-x-0 top-0 z-40 transition-transform duration-300"
-        style={{ transform: barHidden && !focusMode ? "translateY(-110%)" : "translateY(0)" }}
+        style={{ transform: focusMode || barHidden ? "translateY(-110%)" : "translateY(0)" }}
       >
         <div
           className="glass border-b border-border/50"
@@ -317,29 +341,30 @@ function ReaderPage() {
           <div className="mx-auto flex max-w-3xl items-center gap-1 px-2 py-2.5">
             <Link
               to="/quran"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition hover:bg-secondary"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition hover:bg-secondary active:scale-95"
               aria-label="رجوع إلى السور"
             >
-              <ChevronLeft className="h-5 w-5" strokeWidth={1.7} />
+              <ChevronLeft className="h-5 w-5 ltr:rotate-180" strokeWidth={1.7} />
             </Link>
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-medium">
                 {prefs.language === "ar" ? surah.name : surah.englishName}
               </p>
-              <p className="truncate text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+              <p className="truncate text-[12px] font-medium text-muted-foreground">
                 {prefs.language === "ar"
                   ? `${digits(surah.ayahCount, prefs.language)} آية · ${surah.revelation === "Medinan" ? "مدنية" : "مكية"}`
-                  : `${surah.meaning} · ${surah.revelation === "Medinan" ? "مدنية" : "مكية"}`}
+                  : `${surah.meaning} · ${surah.revelation === "Medinan" ? "Medinan" : "Meccan"}`}
               </p>
             </div>
             <button
               type="button"
               onClick={() => update({ translationVisible: !prefs.translationVisible })}
               aria-label="إظهار الترجمة"
+              aria-pressed={prefs.translationVisible}
               className={
                 prefs.translationVisible
-                  ? "flex h-9 w-9 items-center justify-center rounded-full bg-secondary text-foreground"
-                  : "flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground"
+                  ? "flex h-11 w-11 items-center justify-center rounded-full bg-secondary text-foreground active:scale-95"
+                  : "flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground active:scale-95"
               }
             >
               <Type className="h-[17px] w-[17px]" strokeWidth={1.6} />
@@ -348,10 +373,11 @@ function ReaderPage() {
               type="button"
               onClick={() => update({ quranView: tafsirOn ? "list" : "tafsir" })}
               aria-label="إظهار التفسير"
+              aria-pressed={tafsirOn}
               className={
                 tafsirOn
-                  ? "flex h-9 w-9 items-center justify-center rounded-full bg-secondary text-foreground"
-                  : "flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground"
+                  ? "flex h-11 w-11 items-center justify-center rounded-full bg-secondary text-foreground active:scale-95"
+                  : "flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground active:scale-95"
               }
             >
               <BookOpen className="h-[17px] w-[17px]" strokeWidth={1.6} />
@@ -360,7 +386,8 @@ function ReaderPage() {
               type="button"
               onClick={() => setFocusMode(true)}
               aria-label="وضع التركيز"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground"
+              aria-pressed={focusMode}
+              className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground active:scale-95"
             >
               <Eye className="h-[17px] w-[17px]" strokeWidth={1.6} />
             </button>
@@ -368,15 +395,20 @@ function ReaderPage() {
               type="button"
               onClick={() => setSettingsOpen(true)}
               aria-label="إعدادات القراءة"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground active:scale-95"
             >
               <Settings2 className="h-[17px] w-[17px]" strokeWidth={1.6} />
             </button>
           </div>
           <div className="h-[2px] w-full bg-transparent">
             <div
-              className="h-full transition-[width] duration-200"
-              style={{ width: `${scrollPercent}%`, backgroundColor: "hsl(var(--gold))" }}
+              ref={progressRef}
+              className="h-full w-full"
+              style={{
+                transform: "scaleX(0)",
+                transformOrigin: prefs.language === "ar" ? "right" : "left",
+                backgroundColor: "hsl(var(--gold))",
+              }}
             />
           </div>
         </div>
@@ -386,15 +418,17 @@ function ReaderPage() {
         <button
           type="button"
           onClick={() => setFocusMode(false)}
-          className="fixed right-4 top-4 z-40 flex h-9 items-center gap-1.5 rounded-full bg-card/80 px-3 text-[11px] text-muted-foreground backdrop-blur"
+          aria-label="الخروج من وضع التركيز"
+          className="fixed end-4 z-40 flex h-11 items-center gap-1.5 rounded-full border border-border/60 bg-card/85 px-4 text-[12px] text-foreground backdrop-blur active:scale-95"
+          style={{ top: "calc(0.75rem + env(safe-area-inset-top))" }}
         >
-          <MoreVertical className="h-3.5 w-3.5" /> خروج
+          <X className="h-4 w-4" /> خروج
         </button>
       ) : null}
 
       <main className="mx-auto max-w-3xl px-2 pb-40 pt-24 sm:px-4">
-        <header className="animate-fade-up px-3 text-center">
-          <p className="text-[10px] uppercase tracking-[0.34em] text-muted-foreground">
+        <header className="px-3 text-center">
+          <p className="text-[12px] font-medium text-muted-foreground">
             سورة {surah.number}
           </p>
           <h1 className="mt-3 font-quran text-[30px] leading-tight" dir="rtl">
@@ -405,10 +439,6 @@ function ReaderPage() {
               {surah.englishName} · {surah.meaning}
             </p>
           )}
-          <p className="mt-1 text-[11px] uppercase tracking-[0.2em] text-muted-foreground/80">
-            {digits(surah.ayahCount, prefs.language)} آية ·{" "}
-            {surah.revelation === "Medinan" ? "مدنية" : "مكية"}
-          </p>
         </header>
 
         <div className="mt-5 flex justify-center px-3">
@@ -438,10 +468,7 @@ function ReaderPage() {
             fontScale={prefs.fontScale}
             lineHeight={prefs.lineHeight}
             playingAyah={playingAyah}
-            onSelect={(picked) => {
-              setSelected(picked);
-              setActionsOpen(true);
-            }}
+            onSelect={handleSelect}
           />
         ) : (
         <div className="mt-6 divide-y divide-border/40">
@@ -456,10 +483,7 @@ function ReaderPage() {
                 tafsirText={tafsirOn ? ayah.tafsir : ""}
                 fontScale={prefs.fontScale}
                 lineHeight={prefs.lineHeight}
-                onSelect={(picked) => {
-                  setSelected(picked);
-                  setActionsOpen(true);
-                }}
+                onSelect={handleSelect}
               />
             </div>
           ))}
@@ -492,16 +516,29 @@ function ReaderPage() {
         </div>
       </main>
 
-      {player.track && player.track.surahId === id ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border/50 bg-background/95 px-4 py-3 backdrop-blur">
+      {player.track && player.track.surahId === id && !focusMode ? (
+        <div
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border/50 bg-background/95 px-4 pt-3 backdrop-blur"
+          style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+        >
           <div className="mx-auto flex max-w-3xl items-center gap-3">
+            <button
+              type="button"
+              onClick={player.toggle}
+              aria-label={player.isPlaying ? "إيقاف مؤقت" : "تشغيل"}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground active:scale-95"
+            >
+              {player.isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            </button>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[12px]">الآية {player.track.ayah} · {surah.name}</p>
-              <p className="truncate text-[10px] text-muted-foreground">تلاوة متزامنة مع الآيات</p>
+              <p className="truncate text-[12px] font-medium">
+                الآية {digits(player.track.ayah, prefs.language)} · {surah.name}
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">تلاوة متزامنة مع الآيات</p>
             </div>
             <Link
               to="/player"
-              className="flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-[11px] text-primary-foreground"
+              className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-primary px-4 text-[12px] text-primary-foreground active:scale-95"
             >
               <Sparkles className="h-3.5 w-3.5" /> المشغّل
             </Link>
@@ -519,7 +556,7 @@ function ReaderPage() {
       <BottomSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} title="القراءة">
         <ReaderSettingsSheet open={settingsOpen}>
           <section>
-            <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">هيئة الصفحة</p>
+            <p className="text-[12px] font-medium text-muted-foreground">هيئة الصفحة</p>
             <div className="mt-3 flex gap-2">
               {[
                 { id: "list", label: "آية آية" },
@@ -542,7 +579,7 @@ function ReaderPage() {
             </div>
           </section>
           <section>
-            <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">مصدر التفسير</p>
+            <p className="text-[12px] font-medium text-muted-foreground">مصدر التفسير</p>
             <div className="mt-2">
               <SelectSheet
                 value={tafsirEdition}

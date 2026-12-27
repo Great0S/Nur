@@ -22,7 +22,7 @@ export default function RecitationSection() {
 
   return (
     <section className="card-soft p-5">
-      <h2 className="text-[10px] uppercase tracking-[0.28em] text-muted-foreground">
+      <h2 className="text-[12px] font-medium text-muted-foreground">
         التلاوة المتصلة
       </h2>
       <div className="mt-4 space-y-5">

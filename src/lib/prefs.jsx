@@ -16,15 +16,28 @@ export const DEFAULT_PREFS = {
   translationVisible: true,
   prayerMethod: 3,
   azanEnabled: false,
-  azanVoice: "makkah",
+  azanVoice: "azan1",
   azanReciters: {},
   quranView: "list",
   hadithView: "cards",
   playbackSpeed: 1,
+  playerVolume: 1,
   continuousPlayback: true,
   ayahFadeMs: 140,
   downloadQuality: "128",
   readingBackground: "paper",
+  mushafMode: "paged",
+  hadithVoiceURI: "",
+  hadithVoiceMode: "device",
+  hadithSpeechRate: 0.95,
+  hadithSpeechPitch: 1,
+  hadithTtsEndpoint: "",
+  hadithTtsVoice: "",
+  tasbeehTarget: 33,
+  hapticsEnabled: true,
+  celebrationsEnabled: true,
+  autoScrollAyah: true,
+  animationsEnabled: true,
   coords: null,
   useCustomTimes: false,
   customTimes: null,
@@ -37,6 +50,7 @@ const STRINGS = {
     "nav.quran": "Quran",
     "nav.hadith": "Hadith",
     "nav.prayer": "Prayer",
+    "nav.more": "More",
     "nav.settings": "Settings",
     "common.search": "Search",
     "common.saved": "Saved",
@@ -212,6 +226,7 @@ const STRINGS = {
     "nav.quran": "القرآن",
     "nav.hadith": "الحديث",
     "nav.prayer": "الصلاة",
+    "nav.more": "المزيد",
     "nav.settings": "الإعدادات",
     "common.search": "بحث",
     "common.saved": "المحفوظات",
@@ -432,6 +447,7 @@ export function PrefsProvider({ children }) {
     const root = document.documentElement;
     root.lang = prefs.language;
     root.dir = prefs.language === "ar" ? "rtl" : "ltr";
+    root.setAttribute("data-motion", prefs.animationsEnabled === false ? "off" : "on");
   }, [prefs, ready]);
 
   const update = useCallback((patch) => {

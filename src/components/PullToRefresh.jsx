@@ -18,18 +18,30 @@ export default function PullToRefresh({ onRefresh, children, disabled = false })
   };
 
   const onTouchStart = (event) => {
-    if (disabled || busy) return;
-    startRef.current = atTop() ? event.touches[0].clientY : null;
+    if (disabled || busy || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    startRef.current = atTop() ? { x: touch.clientX, y: touch.clientY } : null;
   };
 
   const onTouchMove = (event) => {
-    if (startRef.current == null || disabled || busy) return;
-    const delta = event.touches[0].clientY - startRef.current;
-    if (delta <= 0 || !atTop()) {
+    if (!startRef.current || disabled || busy || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const dy = touch.clientY - startRef.current.y;
+    const dx = Math.abs(touch.clientX - startRef.current.x);
+    if (dx > Math.abs(dy) && pull === 0) {
+      startRef.current = null;
+      return;
+    }
+    if (dy <= 0 || !atTop()) {
       setPull(0);
       return;
     }
-    setPull(Math.min(110, delta));
+    setPull(Math.min(110, dy));
+  };
+
+  const onTouchCancel = () => {
+    startRef.current = null;
+    setPull(0);
   };
 
   const onTouchEnd = async () => {
@@ -46,7 +58,12 @@ export default function PullToRefresh({ onRefresh, children, disabled = false })
   };
 
   return (
-    <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+    <div
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchCancel}
+    >
       <div
         aria-hidden={!busy}
         className={cn(

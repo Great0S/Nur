@@ -18,6 +18,74 @@ const COLLECTION_ORDER = [
   "dehlawi",
 ];
 
+// Identifiers interpolated into upstream URL paths are allowlisted character by
+// character: editions like "en.sahih", collections like "bukhari", references
+// like "2:255" or a global ayah number. Anything else ("/", "..", "?", ",")
+// never reaches the upstream path.
+const EDITION_ID = z
+  .string()
+  .min(2)
+  .max(40)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9.-]*$/, "Invalid edition identifier");
+const COLLECTION_ID = z
+  .string()
+  .min(2)
+  .max(30)
+  .regex(/^[a-z][a-z0-9-]*$/, "Invalid collection identifier");
+const LANGUAGE_ID = z
+  .string()
+  .regex(/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,4})?$/, "Invalid language code");
+const AYAH_REFERENCE = z
+  .string()
+  .min(1)
+  .max(12)
+  .regex(/^\d{1,4}(?::\d{1,3})?$/, "Invalid ayah reference");
+const PRAYER_DATE = z
+  .string()
+  .regex(/^\d{2}-\d{2}-\d{4}$/, "Date must be DD-MM-YYYY")
+  .refine((value) => {
+    const [dd, mm, yyyy] = value.split("-").map(Number);
+    if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || yyyy < 1900 || yyyy > 2200) return false;
+    const probe = new Date(Date.UTC(yyyy, mm - 1, dd));
+    return (
+      probe.getUTCFullYear() === yyyy &&
+      probe.getUTCMonth() === mm - 1 &&
+      probe.getUTCDate() === dd
+    );
+  }, "Invalid calendar date");
+
+// Static upstream lists (surahs, editions, hadith info) are immutable enough to
+// memoize per isolate; bounded size prevents unbounded memory growth.
+const memo = new Map();
+const MAX_MEMO_ENTRIES = 64;
+function cached(key, load, ttlMs = 3600_000) {
+  const now = Date.now();
+  const hit = memo.get(key);
+  if (hit && hit.expires > now) return hit.promise;
+  if (hit) memo.delete(key);
+  if (memo.size >= MAX_MEMO_ENTRIES) {
+    for (const [entryKey, entry] of memo) {
+      if (entry.expires <= now) memo.delete(entryKey);
+    }
+    if (memo.size >= MAX_MEMO_ENTRIES) {
+      const oldest = memo.keys().next().value;
+      if (oldest !== undefined) memo.delete(oldest);
+    }
+  }
+  const promise = Promise.resolve()
+    .then(load)
+    .catch((error) => {
+      memo.delete(key);
+      throw error;
+    });
+  memo.set(key, { promise, expires: now + ttlMs });
+  return promise;
+}
+
+function getHadithInfo() {
+  return cached("hadith-info", () => getJson(`${HADITH_API}/info.json`));
+}
+
 async function getJson(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
@@ -26,7 +94,11 @@ async function getJson(url) {
       signal: controller.signal,
       headers: { accept: "application/json" },
     });
-    if (!response.ok) throw new Error(`Source responded ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(`Source responded ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
     return await response.json();
   } finally {
     clearTimeout(timer);
@@ -34,8 +106,8 @@ async function getJson(url) {
 }
 
 export const listSurahs = createServerFn({ method: "GET" }).handler(async () => {
-  const json = await getJson(`${QURAN_API}/surah`);
-  return json.data.map((surah) => ({
+  const json = await cached("surah-list", () => getJson(`${QURAN_API}/surah`));
+  return (json.data || []).map((surah) => ({
     number: surah.number,
     name: surah.name,
     englishName: surah.englishName,
@@ -49,18 +121,21 @@ export const getSurahReader = createServerFn({ method: "GET" })
   .validator(
     z.object({
       surahId: z.number().int().min(1).max(114),
-      translation: z.string().min(2).max(40).optional(),
-      tafsir: z.string().min(2).max(40).optional(),
+      translation: EDITION_ID.optional(),
+      tafsir: EDITION_ID.optional(),
     })
   )
   .handler(async ({ data }) => {
     const translation = data.translation || "en.sahih";
     const editions = ["quran-uthmani", translation];
     if (data.tafsir) editions.push(data.tafsir);
-    const json = await getJson(`${QURAN_API}/surah/${data.surahId}/editions/${editions.join(",")}`);
-    const arabic = json.data[0];
-    const translated = json.data[1];
-    const tafsir = data.tafsir ? json.data[2] : null;
+    const json = await getJson(
+      `${QURAN_API}/surah/${data.surahId}/editions/${editions.map(encodeURIComponent).join(",")}`
+    );
+    const arabic = json?.data?.[0];
+    const translated = json?.data?.[1];
+    const tafsir = data.tafsir ? json?.data?.[2] : null;
+    if (!arabic?.ayahs) throw new Error("Unexpected response from Quran source");
     return {
       number: arabic.number,
       name: arabic.name,
@@ -86,7 +161,7 @@ export const listEditions = createServerFn({ method: "GET" })
   .validator(
     z.object({
       type: z.enum(["translation", "tafsir", "audio"]),
-      language: z.string().max(8).optional(),
+      language: LANGUAGE_ID.optional(),
     })
   )
   .handler(async ({ data }) => {
@@ -95,7 +170,9 @@ export const listEditions = createServerFn({ method: "GET" })
     if (data.type === "audio") params.set("format", "audio");
     else params.set("type", data.type);
     if (data.language) params.set("language", data.language);
-    const json = await getJson(`${QURAN_API}/edition?${params.toString()}`);
+    const json = await cached(`editions:${data.type}:${data.language || ""}`, () =>
+      getJson(`${QURAN_API}/edition?${params.toString()}`)
+    );
     return (json.data || []).map((edition) => ({
       id: edition.identifier,
       name: edition.name,
@@ -133,27 +210,32 @@ async function searchAyahs(query, translation) {
       };
     });
     return { edition, matches };
-  } catch {
-    return { edition, matches: [] };
+  } catch (error) {
+    // A 404 from the search API means "no matches". Anything else (timeout,
+    // upstream 5xx) is an outage and must surface as an error, not as an
+    // empty result that tells the user the phrase does not exist.
+    if (error?.status === 404) return { edition, matches: [] };
+    throw error;
   }
 }
 
 export const searchQuran = createServerFn({ method: "GET" })
-  .validator(z.object({ query: z.string().min(2).max(60), translation: z.string().max(40).optional() }))
+  .validator(z.object({ query: z.string().trim().min(2).max(60), translation: EDITION_ID.optional() }))
   .handler(async ({ data }) => {
     const { edition, matches } = await searchAyahs(data.query, data.translation);
     return { count: matches.length, edition, matches: matches.slice(0, 30) };
   });
 
 export const getVerse = createServerFn({ method: "GET" })
-  .validator(z.object({ reference: z.string().min(3).max(12), translation: z.string().max(40).optional() }))
+  .validator(z.object({ reference: AYAH_REFERENCE, translation: EDITION_ID.optional() }))
   .handler(async ({ data }) => {
     const translation = data.translation || "en.sahih";
     const json = await getJson(
-      `${QURAN_API}/ayah/${data.reference}/editions/quran-uthmani,${translation}`
+      `${QURAN_API}/ayah/${encodeURIComponent(data.reference)}/editions/quran-uthmani,${encodeURIComponent(translation)}`
     );
-    const arabic = json.data[0];
-    const translated = json.data[1];
+    const arabic = json?.data?.[0];
+    const translated = json?.data?.[1];
+    if (!arabic?.surah) throw new Error("Unexpected response from Quran source");
     return {
       number: arabic.number,
       ayah: arabic.numberInSurah,
@@ -167,7 +249,7 @@ export const getVerse = createServerFn({ method: "GET" })
   });
 
 export const listHadithCollections = createServerFn({ method: "GET" }).handler(async () => {
-  const info = await getJson(`${HADITH_API}/info.json`);
+  const info = await getHadithInfo();
   const keys = Object.keys(info);
   const ordered = [
     ...COLLECTION_ORDER.filter((key) => keys.includes(key)),
@@ -185,9 +267,9 @@ export const listHadithCollections = createServerFn({ method: "GET" }).handler(a
 });
 
 export const getHadithSections = createServerFn({ method: "GET" })
-  .validator(z.object({ collection: z.string().min(2).max(30) }))
+  .validator(z.object({ collection: COLLECTION_ID }))
   .handler(async ({ data }) => {
-    const info = await getJson(`${HADITH_API}/info.json`);
+    const info = await getHadithInfo();
     const metadata = info[data.collection]?.metadata;
     if (!metadata) throw new Error("Collection not found");
     return {
@@ -202,31 +284,33 @@ export const getHadithSections = createServerFn({ method: "GET" })
 export const getHadithSection = createServerFn({ method: "GET" })
   .validator(
     z.object({
-      collection: z.string().min(2).max(30),
+      collection: COLLECTION_ID,
       section: z.number().int().min(0).max(200),
     })
   )
   .handler(async ({ data }) => {
     const base = `${HADITH_API}/editions/eng-${data.collection}`;
-    const english = await getJson(`${base}/sections/${data.section}.json`);
-    let arabic = null;
-    try {
-      arabic = await getJson(
-        `${HADITH_API}/editions/ara-${data.collection}/sections/${data.section}.json`
-      );
-    } catch {
-      arabic = null;
-    }
-    const sectionName = Object.values(english.metadata.section || {})[0] || "Section";
+    const [english, arabic] = await Promise.all([
+      getJson(`${base}/sections/${data.section}.json`),
+      getJson(`${HADITH_API}/editions/ara-${data.collection}/sections/${data.section}.json`).catch(
+        () => null
+      ),
+    ]);
+    const sectionName = Object.values(english.metadata?.section || {})[0] || "Section";
+    // Pair Arabic by hadith number, never by position: one missing Arabic
+    // entry would otherwise shift every later translation onto the wrong text.
+    const arabicByNumber = new Map(
+      (arabic?.hadiths || []).map((hadith) => [hadith.hadithnumber, hadith.text || ""])
+    );
     return {
       collection: data.collection,
-      collectionName: english.metadata.name,
+      collectionName: english.metadata?.name,
       section: data.section,
       sectionName,
-      hadiths: (english.hadiths || []).map((hadith, position) => ({
+      hadiths: (english.hadiths || []).map((hadith) => ({
         number: hadith.hadithnumber,
         text: hadith.text,
-        arabic: arabic?.hadiths?.[position]?.text || "",
+        arabic: arabicByNumber.get(hadith.hadithnumber) || "",
         grades: (hadith.grades || []).map((grade) => ({
           scholar: grade.name,
           grade: grade.grade,
@@ -238,12 +322,13 @@ export const getHadithSection = createServerFn({ method: "GET" })
 export const searchHadith = createServerFn({ method: "GET" })
   .validator(
     z.object({
-      query: z.string().min(2).max(60),
-      collections: z.array(z.string().min(2).max(30)).max(3).optional(),
+      query: z.string().trim().min(2).max(60),
+      collections: z.array(COLLECTION_ID).max(3).optional(),
     })
   )
   .handler(async ({ data }) => {
     const needle = normalizeText(data.query);
+    if (!needle) return { count: 0, matches: [] };
     const index = await getHadithIndex();
     const results = [];
     for (const item of index) {
@@ -269,7 +354,7 @@ export const getPrayerTimes = createServerFn({ method: "GET" })
       latitude: z.number().min(-90).max(90),
       longitude: z.number().min(-180).max(180),
       method: z.number().int().min(0).max(23).optional(),
-      date: z.string().max(10).optional(),
+      date: PRAYER_DATE.optional(),
     })
   )
   .handler(async ({ data }) => {
@@ -278,7 +363,8 @@ export const getPrayerTimes = createServerFn({ method: "GET" })
     const json = await getJson(
       `${PRAYER_API}/timings/${stamp}?latitude=${data.latitude}&longitude=${data.longitude}&method=${method}`
     );
-    const timings = json.data.timings;
+    const timings = json?.data?.timings;
+    if (!timings) throw new Error("Unexpected response from prayer times source");
     return {
       timings: {
         Fajr: timings.Fajr,
@@ -311,42 +397,61 @@ function hasArabic(value = "") {
 }
 
 let hadithIndex = null;
+let hadithIndexExpires = 0;
 let hadithIndexPromise = null;
+const HADITH_INDEX_TTL = 6 * 3600_000;
 
 async function getHadithIndex() {
-  if (hadithIndex) return hadithIndex;
+  if (hadithIndex && hadithIndexExpires > Date.now()) return hadithIndex;
   if (!hadithIndexPromise) {
     hadithIndexPromise = (async () => {
       const items = [];
+      let loadedCollections = 0;
       for (const collection of ["bukhari", "muslim"]) {
         const [arabic, english] = await Promise.all([
           getJson(`${HADITH_API}/editions/ara-${collection}.json`).catch(() => null),
           getJson(`${HADITH_API}/editions/eng-${collection}.json`).catch(() => null),
         ]);
+        if (!arabic && !english) continue;
+        loadedCollections += 1;
         const name = english?.metadata?.name || arabic?.metadata?.name || collection;
-        const ar = arabic?.hadiths || [];
-        const en = english?.hadiths || [];
-        const total = Math.max(ar.length, en.length);
-        for (let i = 0; i < total; i += 1) {
-          const arabicText = ar[i]?.text || "";
-          const englishText = en[i]?.text || "";
+        // Align on hadith number, not array position (see getHadithSection).
+        const arByNumber = new Map(
+          (arabic?.hadiths || []).map((hadith) => [hadith.hadithnumber, hadith])
+        );
+        const enByNumber = new Map(
+          (english?.hadiths || []).map((hadith) => [hadith.hadithnumber, hadith])
+        );
+        const numbers = [...new Set([...arByNumber.keys(), ...enByNumber.keys()])].sort(
+          (a, b) => a - b
+        );
+        for (const number of numbers) {
+          const arHadith = arByNumber.get(number);
+          const enHadith = enByNumber.get(number);
+          const arabicText = arHadith?.text || "";
+          const englishText = enHadith?.text || "";
           if (!arabicText && !englishText) continue;
           items.push({
             collection,
             collectionName: name,
-            number: ar[i]?.hadithnumber ?? en[i]?.hadithnumber ?? i + 1,
-            section: ar[i]?.reference?.book ?? en[i]?.reference?.book ?? 0,
+            number,
+            section: arHadith?.reference?.book ?? enHadith?.reference?.book ?? 0,
             arabic: arabicText.slice(0, 220),
             text: englishText.slice(0, 220),
-            haystack: normalizeText(`${arabicText} ${englishText}`).slice(0, 420),
+            // Full text: capping the haystack made tail phrases unsearchable.
+            haystack: normalizeText(`${arabicText} ${englishText}`),
           });
         }
       }
+      if (loadedCollections === 0 || items.length === 0) {
+        throw new Error("Hadith index could not be loaded");
+      }
+      // Only cache for the full TTL if both collections succeeded; retry sooner on partial loads.
       hadithIndex = items;
+      hadithIndexExpires = Date.now() + (loadedCollections === 2 ? HADITH_INDEX_TTL : 60_000);
       return items;
-    })().catch((error) => {
+    })().finally(() => {
       hadithIndexPromise = null;
-      throw error;
     });
   }
   return hadithIndexPromise;
@@ -378,15 +483,18 @@ async function hadithSuggestions(query) {
 }
 
 export const searchSuggestions = createServerFn({ method: "GET" })
-  .validator(z.object({ query: z.string().min(2).max(80), translation: z.string().max(40).optional() }))
+  .validator(z.object({ query: z.string().trim().min(2).max(80), translation: EDITION_ID.optional() }))
   .handler(async ({ data }) => {
     const quranPromise = quranSuggestions(data.query, data.translation).catch(() => []);
     const hadithPromise = hadithSuggestions(data.query).catch(() => []);
     // The hadith index is large on a cold start: never hold the verse results hostage.
+    let raceTimer;
     const hadith = await Promise.race([
       hadithPromise,
-      new Promise((resolve) => setTimeout(() => resolve([]), 3500)),
-    ]);
+      new Promise((resolve) => {
+        raceTimer = setTimeout(() => resolve([]), 3500);
+      }),
+    ]).finally(() => clearTimeout(raceTimer));
     const quran = await quranPromise;
     return { query: data.query, quran, hadith };
   });

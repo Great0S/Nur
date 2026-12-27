@@ -32,22 +32,28 @@ export function setLocalProgress(payload) {
   );
 }
 
-export async function saveProgress(payload, isAuthenticated) {
+let saveChain = Promise.resolve();
+
+export function saveProgress(payload, isAuthenticated) {
   setLocalProgress(payload);
-  if (!isAuthenticated) return null;
-  const query =
-    payload.kind === "hadith"
-      ? { kind: "hadith", collection: payload.collection }
-      : { kind: "quran", surah_id: payload.surah_id };
-  try {
-    const existing = await account.entities.ReadingProgress.filter(query, { limit: 1 });
-    const record = existing?.[0] || existing?.items?.[0];
-    const body = { ...payload, last_read_at: new Date().toISOString() };
-    if (record) return await account.entities.ReadingProgress.update(record.id, body);
-    return await account.entities.ReadingProgress.create(body);
-  } catch {
-    return null;
-  }
+  if (!isAuthenticated) return Promise.resolve(null);
+  const run = async () => {
+    const query =
+      payload.kind === "hadith"
+        ? { kind: "hadith", collection: payload.collection }
+        : { kind: "quran", surah_id: payload.surah_id };
+    try {
+      const existing = await account.entities.ReadingProgress.filter(query, { limit: 1 });
+      const record = existing?.[0] || existing?.items?.[0];
+      const body = { ...payload, last_read_at: new Date().toISOString() };
+      if (record) return await account.entities.ReadingProgress.update(record.id, body);
+      return await account.entities.ReadingProgress.create(body);
+    } catch {
+      return null;
+    }
+  };
+  saveChain = saveChain.then(run, run);
+  return saveChain;
 }
 
 // Whichever copy was written last wins: a device that read offline must not be
@@ -63,11 +69,15 @@ export function newerProgress(local, remote) {
 export async function loadRemoteProgress(isAuthenticated) {
   if (!isAuthenticated) return null;
   try {
-    const records = await account.entities.ReadingProgress.list({ sort: "-updated_date", limit: 20 });
-    const items = Array.isArray(records) ? records : records?.items || [];
+    const [quranRecords, hadithRecords] = await Promise.all([
+      account.entities.ReadingProgress.filter({ kind: "quran" }, { sort: "-updated_date", limit: 1 }),
+      account.entities.ReadingProgress.filter({ kind: "hadith" }, { sort: "-updated_date", limit: 1 }),
+    ]);
+    const quranList = Array.isArray(quranRecords) ? quranRecords : quranRecords?.items || [];
+    const hadithList = Array.isArray(hadithRecords) ? hadithRecords : hadithRecords?.items || [];
     return {
-      quran: items.find((item) => item.kind === "quran") || null,
-      hadith: items.find((item) => item.kind === "hadith") || null,
+      quran: quranList[0] || null,
+      hadith: hadithList[0] || null,
     };
   } catch {
     return null;

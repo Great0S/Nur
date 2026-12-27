@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Loader2, Search } from "lucide-react";
+import { ArrowLeft, Search } from "lucide-react";
 import { useAsync } from "@/lib/useAsync";
 import { cachedRead } from "@/lib/offlineCache";
 import { listHadithCollections } from "@/lib/server-fns";
@@ -36,8 +36,8 @@ function HadithIndexPage() {
   return (
     <PullToRefresh onRefresh={reload}>
       <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-6 sm:px-6 lg:pb-20">
-      <header className="animate-fade-up">
-        <p className="text-[10px] uppercase tracking-[0.32em] text-muted-foreground">
+      <header className="">
+        <p className="text-[12px] font-medium text-muted-foreground">
           {t("nav.hadith")}
         </p>
         <h1 className="mt-2 font-display text-[30px] font-light tracking-tight sm:text-[36px]">
@@ -53,14 +53,14 @@ function HadithIndexPage() {
           if (term.length < 2) return;
           navigate({ to: "/search", search: { q: term } });
         }}
-        className="mt-5 flex items-center gap-2 rounded-2xl border border-border/70 bg-card/60 px-4 py-3"
+        className="mt-5 flex items-center gap-2 rounded-2xl border border-border/70 bg-card/60 px-4 py-3 focus-within:border-ring"
       >
-        <Search className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
+        <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.6} />
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t("hadith.search")}
-          className="w-full bg-transparent text-[13.5px] outline-none placeholder:text-muted-foreground"
+          className="w-full bg-transparent text-[16px] outline-none placeholder:text-muted-foreground sm:text-[13.5px]"
         />
       </form>
 
@@ -68,32 +68,36 @@ function HadithIndexPage() {
         <Link
           to="/hadith/$collection/$section"
           params={{ collection: progress.collection, section: String(progress.section) }}
-          className="mt-3 flex items-center justify-between rounded-2xl border border-gold/30 bg-gold-soft/30 px-4 py-3"
+          className="mt-3.5 flex items-center justify-between rounded-2xl border border-gold/35 bg-gold-soft/35 px-4 py-3.5 transition hover:border-gold/60 active:scale-[0.99]"
         >
           <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-[0.26em] text-muted-foreground">
+            <p className="text-[12px] font-medium text-muted-foreground">
               {t("quran.continue")} ·{" "}
               {collectionLabel(progress.collection, progress.collection_name, prefs.language)}
             </p>
-            <p className="mt-1 truncate text-[13px] text-foreground/85">
+            <p className="mt-1 truncate text-[13.5px] font-medium text-foreground">
               {sectionLabel(progress.collection, progress.section, progress.section_name, prefs.language)}
             </p>
           </div>
-          <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground ltr:rotate-180" />
         </Link>
       ) : null}
 
       {loading && !collections?.length ? (
-        <div className="mt-6 flex items-center gap-2 text-[12px] text-muted-foreground">
-          <Loader2 className="h-4 w-4 animate-spin" /> {t("common.loading")}
+        <div className="mt-6 grid gap-2.5 sm:grid-cols-2">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div key={index} className="h-[74px] rounded-2xl shimmer" />
+          ))}
         </div>
       ) : error ? (
         <div className="mt-8 rounded-2xl border border-border/70 bg-card/60 p-6 text-center">
-          <p className="text-[13px] text-muted-foreground">تعذّر تحميل المكتبة.</p>
+          <p className="text-[13px] text-muted-foreground">
+            {prefs.language === "ar" ? "تعذّر تحميل المكتبة." : "Could not load library."}
+          </p>
           <button
             type="button"
             onClick={reload}
-            className="mt-3 rounded-full bg-primary px-4 py-1.5 text-[12px] text-primary-foreground"
+            className="mt-3 min-h-[44px] rounded-full bg-primary px-5 text-[12.5px] text-primary-foreground active:scale-95"
           >
             {t("common.retry")}
           </button>
@@ -105,17 +109,19 @@ function HadithIndexPage() {
               key={collection.id}
               to="/hadith/$collection"
               params={{ collection: collection.id }}
-              className="group flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/60 px-4 py-4 transition hover:-translate-y-0.5 hover:border-gold/50"
+              className="group card-soft flex min-h-[74px] items-center justify-between gap-3 rounded-2xl px-4 py-4 transition hover:-translate-y-0.5 hover:border-gold/50 active:scale-[0.99]"
             >
               <div className="min-w-0">
-                <p className="truncate font-arabic text-[15px] font-medium">
+                <p className="truncate font-arabic text-[16px] font-medium text-foreground">
                   {collectionLabel(collection.id, collection.name, prefs.language)}
                 </p>
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  {collection.sectionCount} بابًا
+                <p className="mt-1 text-[11.5px] text-muted-foreground">
+                  {prefs.language === "ar"
+                    ? `${collection.sectionCount} بابًا`
+                    : `${collection.sectionCount} chapters`}
                 </p>
               </div>
-              <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground transition group-hover:-translate-x-0.5" />
+              <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground transition ltr:rotate-180 rtl:group-hover:-translate-x-0.5 ltr:group-hover:translate-x-0.5 group-hover:text-foreground" />
             </Link>
           ))}
         </div>

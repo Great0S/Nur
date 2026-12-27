@@ -1,25 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, MoonStar } from "lucide-react";
-import NatureBackdrop from "@/components/home/NatureBackdrop";
 import HomeHero from "@/components/home/HomeHero";
 import ContinueCard from "@/components/home/ContinueCard";
-import VerseCard from "@/components/home/VerseCard";
 import QuickActions from "@/components/home/QuickActions";
+import OfflineBanner from "@/components/home/OfflineBanner";
+import VerseCard from "@/components/home/VerseCard";
 import VirtueCard from "@/components/home/VirtueCard";
 import ZikrStrip from "@/components/home/ZikrStrip";
-import OfflineBanner from "@/components/home/OfflineBanner";
 import SearchField from "@/components/search/SearchField";
+import { KhatamLattice } from "@/components/ui/IslamicPatterns";
 import { usePrefs } from "@/lib/prefs";
-import { useAsync } from "@/lib/useAsync";
-import { getPrayerTimes, getVerse } from "@/lib/server-fns";
-import { collectionLabel, sectionLabel } from "@/lib/hadith";
-import { cachedRead } from "@/lib/offlineCache";
-import { PRAYER_ORDER, formatHijri, nextPrayerFrom, resolveTimings } from "@/lib/prayer";
-import { VIRTUES, VERSE_REFS, dayIndex } from "@/lib/daily";
-import { getLocalProgress, loadRemoteProgress, newerProgress } from "@/lib/progress";
 import { useAuth } from "@/lib/AuthContext";
-import { sceneKeyFor } from "@/lib/scenes";
+import { useAsync } from "@/lib/useAsync";
+import { cachedRead } from "@/lib/offlineCache";
+import { getPrayerTimes, getVerse } from "@/lib/server-fns";
+import { PRAYER_ORDER, formatHijri, localDateStamp, nextPrayerFrom, resolveTimings } from "@/lib/prayer";
+import { VERSE_REFS, VIRTUES, dayIndex } from "@/lib/daily";
+import { getLocalProgress, loadRemoteProgress, newerProgress } from "@/lib/progress";
+import { collectionLabel, sectionLabel } from "@/lib/hadith";
 
 export const Route = createFileRoute("/_site/")({
   head: () => ({
@@ -27,7 +26,7 @@ export const Route = createFileRoute("/_site/")({
       { title: "سكينة — القرآن والصلاة والحديث" },
       {
         name: "description",
-        content: "سكينة: مكان هادئ للقرآن وأوقات الصلاة والتفسير والحديث الصحيح. اقرأ واستمع واذكر.",
+        content: "رفيق هادئ لقراءة القرآن الكريم ومواقيت الصلاة والحديث النبوي والتسبيح.",
       },
     ],
   }),
@@ -36,7 +35,7 @@ export const Route = createFileRoute("/_site/")({
 
 const START = {
   surahId: 1,
-  surahName: "الفاتحة",
+  surahName: "Al-Faatiha",
   arabicName: "الفاتحة",
   ayah: 1,
   totalAyahs: 7,
@@ -78,6 +77,7 @@ function HomePage() {
                   latitude: coords.latitude,
                   longitude: coords.longitude,
                   method: prefs.prayerMethod,
+                  date: localDateStamp(),
                 },
               })
           )
@@ -86,7 +86,7 @@ function HomePage() {
   );
 
   const verseRef = VERSE_REFS[dayIndex(VERSE_REFS.length)];
-  const { data: verse, loading: verseLoading } = useAsync(
+  const { data: verse, loading: verseLoading, error: verseError } = useAsync(
     () =>
       cachedRead(`verse.${verseRef}.${prefs.translation}`, () =>
         getVerse({ data: { reference: verseRef, translation: prefs.translation } })
@@ -104,7 +104,6 @@ function HomePage() {
     const localHadith = getLocalProgress("hadith");
     setProgress(localQuran);
     setHadithProgress(localHadith);
-    // A signed-in reader keeps their place on every device.
     if (!isAuthenticated) return undefined;
     let alive = true;
     loadRemoteProgress(true).then((remote) => {
@@ -127,105 +126,106 @@ function HomePage() {
     }));
   }, [timings]);
 
-  const countdown = useMemo(() => {
-    if (!timings || !now) return "";
-    const next = nextPrayerFrom(timings);
-    if (!next) return "";
-    const [h, m] = (next.time || "00:00").slice(0, 5).split(":").map(Number);
-    const target = new Date(now);
-    target.setHours(h, m, 0, 0);
-    if (target < now) target.setDate(target.getDate() + 1);
-    const total = Math.max(0, Math.round((target - now) / 1000));
-    return `${String(Math.floor(total / 3600)).padStart(2, "0")}:${String(
-      Math.floor((total % 3600) / 60)
-    ).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-  }, [timings, now]);
+  const next = useMemo(
+    () => (timings && now ? nextPrayerFrom(timings, now, prayer?.timezone) : null),
+    [timings, now, prayer?.timezone]
+  );
 
-  const next = useMemo(() => (timings ? nextPrayerFrom(timings) : null), [timings]);
+  const countdown = next?.countdown || "";
 
-  // How far the sun has travelled from the previous prayer to the next one.
   const arcProgress = useMemo(() => {
     if (!timings || !now || !next?.name) return 0.5;
     const toMinutes = (value) => {
-      const [h, m] = String(value || "")
-        .slice(0, 5)
-        .split(":")
-        .map(Number);
-      return Number.isFinite(h) ? h * 60 + m : null;
+      const [h, m] = String(value || "0:0").slice(0, 5).split(":").map(Number);
+      return (h || 0) * 60 + (m || 0);
     };
-    const nextAt = toMinutes(next.time);
-    const position = PRAYER_ORDER.indexOf(next.name);
-    const previousName = position > 0 ? PRAYER_ORDER[position - 1] : "Isha";
-    const previousAt = toMinutes(timings[previousName]);
-    if (nextAt == null || previousAt == null) return 0.5;
-    const nowMinutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
-    const span = nextAt > previousAt ? nextAt - previousAt : nextAt + 1440 - previousAt;
-    const passed = nowMinutes >= previousAt ? nowMinutes - previousAt : nowMinutes + 1440 - previousAt;
-    return Math.min(1, Math.max(0, passed / span));
-  }, [timings, next, now]);
+    const nextIdx = PRAYER_ORDER.indexOf(next.name);
+    const prevName = PRAYER_ORDER[(nextIdx + PRAYER_ORDER.length - 1) % PRAYER_ORDER.length];
+    const start = toMinutes(timings[prevName]);
+    let end = toMinutes(timings[next.name]);
+    let current = now.getHours() * 60 + now.getMinutes();
+    if (end <= start) end += 1440;
+    if (current < start) current += 1440;
+    return Math.min(1, Math.max(0, (current - start) / Math.max(1, end - start)));
+  }, [timings, now, next?.name]);
 
   const continueReading = progress
     ? {
         surahId: progress.surah_id,
         surahName: progress.surah_name,
-        arabicName: progress.arabic_name || "",
-        ayah: progress.ayah_number,
-        totalAyahs: progress.total_ayahs || 1,
+        arabicName: progress.arabic_name,
+        ayah: progress.ayah_number || 1,
+        totalAyahs: progress.total_ayahs || 7,
       }
     : START;
 
   const showPrayerCard = times.length > 0 && (coords || prefs.useCustomTimes);
-  // The scene follows the clock, and the server's clock is not the reader's:
-  // it is picked once the page is running so the first paint matches the one
-  // the browser hydrates.
-  const sceneKey = now ? sceneKeyFor(timings, now) : "day";
 
   return (
-    <div className="relative min-h-screen">
-      <NatureBackdrop scene={sceneKey} />
+    <div className="min-h-screen">
+      {/* BAND 1 — Dawn Sanctuary (Islamic Khatam lattice + Prayer Hero + Continue Reading) */}
+      <section className="home-band-1 relative overflow-hidden">
+        <KhatamLattice className="absolute inset-0 text-gold opacity-[0.14] [mask-image:linear-gradient(180deg,black_0%,black_55%,transparent_100%)]" />
+        <div className="relative z-10 mx-auto w-full max-w-5xl px-4 pb-10 pt-2 sm:px-6 lg:px-12">
+          <div className="mb-3 flex justify-end pt-2 sm:hidden">
+            <SearchField className="w-full" />
+          </div>
+          <div className="hidden justify-end pt-2 sm:flex">
+            <SearchField className="w-[280px] lg:w-[320px]" />
+          </div>
 
-      <div className="relative z-10 mx-auto w-full max-w-6xl px-5 pb-40 sm:px-6 lg:px-16 lg:pb-24">
-        <div className="hidden justify-end pt-2 sm:flex">
-          <SearchField className="w-[280px] lg:w-[320px]" />
+          <HomeHero
+            dateLine={dateLine}
+            located={showPrayerCard}
+            next={next}
+            countdown={countdown}
+            times={times}
+            location={prefs.useCustomTimes ? t("prayer.custom") : coords?.label}
+            arcProgress={arcProgress}
+          />
+
+          <div className="space-y-4">
+            <ContinueCard {...continueReading} />
+            <OfflineBanner />
+          </div>
         </div>
+      </section>
 
-        <HomeHero
-          dateLine={dateLine}
-          located={showPrayerCard}
-          next={next}
-          countdown={countdown}
-          times={times}
-          location={prefs.useCustomTimes ? t("prayer.custom") : coords?.label}
-          arcProgress={arcProgress}
-        />
-
-        <div className="mt-6 space-y-6">
-          <ContinueCard {...continueReading} />
-
-          <QuickActions />
-
-          <OfflineBanner />
-
+      {/* BAND 2 — Quiet Mushaf (Verse of the Day + Quick Actions) */}
+      <section className="home-band-2 relative overflow-hidden">
+        <KhatamLattice className="absolute inset-0 text-primary opacity-[0.06] [mask-image:linear-gradient(180deg,transparent_0%,black_30%,black_75%,transparent_100%)]" />
+        <div className="relative z-10 mx-auto w-full max-w-5xl space-y-8 px-4 py-12 sm:px-6 lg:px-12">
           {verse ? (
             <VerseCard
               arabic={verse.text}
               translation={verse.translation}
+              surahId={verse.surahId}
+              surahName={verse.surahName}
+              ayahNumber={verse.ayah}
               reference={
                 prefs.language === "ar" ? verse.arabicReference || verse.reference : verse.reference
               }
             />
-          ) : (
-            <div className="py-14 text-center">
+          ) : verseError ? null : (
+            <div className="surface-tile px-6 py-12 text-center">
               <div className="mx-auto h-3 w-32 shimmer rounded-full" />
               <div className="mx-auto mt-8 h-7 w-4/5 shimmer rounded-full" />
               <div className="mx-auto mt-3 h-7 w-3/5 shimmer rounded-full" />
-              <p className="mt-6 text-[10px] uppercase tracking-[0.24em] text-scene-ink/60">
+              <p className="mt-6 text-[12px] font-medium text-muted-foreground">
                 {verseLoading ? t("common.loading") : t("home.verseOfDay")}
               </p>
             </div>
           )}
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <QuickActions />
+        </div>
+      </section>
+
+      {/* BAND 3 — Evening Sanctuary (Daily Virtue + Zikr Strip + Hadith Continuation) */}
+      <section className="home-band-3 relative overflow-hidden pb-36 pt-8 lg:pb-24">
+        <KhatamLattice className="absolute inset-0 text-gold opacity-[0.09] [mask-image:linear-gradient(180deg,transparent_0%,black_45%,black_100%)]" />
+        <div className="relative z-10 mx-auto w-full max-w-5xl space-y-6 px-4 sm:px-6 lg:px-12">
+          <div className="grid gap-4 lg:grid-cols-2">
             <VirtueCard {...virtue} />
             <ZikrStrip />
           </div>
@@ -240,16 +240,13 @@ function HomePage() {
                   }
                 : undefined
             }
-            className="group flex items-center justify-between gap-4 border-b border-scene-ink/20 pb-4 pt-2"
+            className="surface-tile group flex items-center justify-between gap-4 p-5 transition hover:border-gold/55 active:scale-[0.99]"
           >
             <div className="min-w-0">
-              <p
-                className="text-[11px] uppercase tracking-[0.26em]"
-                style={{ color: "hsl(var(--gold))" }}
-              >
+              <p className="text-[12px] font-medium text-gold-ink">
                 {hadithProgress ? t("home.continueHadith") : t("hadith.title")}
               </p>
-              <p className="mt-1.5 truncate text-[15px] text-scene-ink/85">
+              <p className="mt-1 truncate text-[15px] font-medium text-foreground">
                 {hadithProgress
                   ? `${sectionLabel(
                       hadithProgress.collection,
@@ -264,17 +261,17 @@ function HomePage() {
                   : t("hadith.subtitle")}
               </p>
             </div>
-            <ArrowLeft className="h-4 w-4 shrink-0 text-scene-ink/60 transition group-hover:-translate-x-0.5 group-hover:text-scene-ink" />
+            <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground transition ltr:rotate-180 rtl:group-hover:-translate-x-0.5 ltr:group-hover:translate-x-0.5 group-hover:text-foreground" />
           </Link>
 
-          <div className="flex flex-col items-center gap-3 pt-14">
-            <MoonStar className="h-4 w-4" strokeWidth={1.5} style={{ color: "hsl(var(--gold))" }} />
-            <p className="text-center font-display text-[24px] font-light leading-relaxed text-scene-ink/85">
-              اقرأ بتأنٍّ. واذكر كثيرًا.
+          <div className="flex flex-col items-center gap-3 pt-10">
+            <MoonStar className="h-5 w-5 text-gold-ink" strokeWidth={1.5} />
+            <p className="text-center font-display text-[22px] font-light leading-relaxed text-foreground">
+              {prefs.language === "ar" ? "اقرأ بتأنٍّ. واذكر كثيرًا." : "Read slowly. Remember often."}
             </p>
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
