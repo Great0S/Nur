@@ -57,9 +57,9 @@ export function formatClock(date) {
   return date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
-export function nextPrayerFrom(timings) {
+export function nextPrayerFrom(timings, at = new Date()) {
   if (!timings) return null;
-  const now = new Date();
+  const now = at instanceof Date ? at : new Date(at);
   const minutesNow = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
   let upcoming = null;
   let active = null;

@@ -13,7 +13,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { base44 } from "@/api/base44Client";
+import { account } from "@/lib/account";
 import { cacheClear } from "@/lib/offlineCache";
 import { deleteAccountData } from "@/lib/server-fns";
 
@@ -41,7 +41,7 @@ export default function DeleteAccountDialog({ className }) {
       await deleteAccountData();
       purgeLocalCaches();
       queryClient.clear();
-      await base44.auth.logout();
+      await account.auth.logout();
       window.location.href = "/login";
     } catch {
       setBusy(false);

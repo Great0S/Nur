@@ -22,7 +22,10 @@ export function useAsync(loader, deps = [], options = {}) {
     const request = requestRef.current + 1;
     requestRef.current = request;
 
-    setState((previous) => ({ ...previous, loading: true, error: null }));
+    // Reset data on signature change: callers reuse this component across param
+    // changes (surah -> next surah), and stale data would render the previous
+    // page under the new URL, with actions bound to the wrong record.
+    setState({ data: options.initial ?? null, loading: true, error: null });
 
     Promise.resolve()
       .then(() => loaderRef.current())

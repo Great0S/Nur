@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { requireUser } from "@/lib/auth-middleware";
 
 const QURAN_API = "https://api.alquran.cloud/v1";
 const HADITH_API = "https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1";
@@ -392,29 +391,8 @@ export const searchSuggestions = createServerFn({ method: "GET" })
     return { query: data.query, quran, hadith };
   });
 
-// Removes everything this app stored for the signed-in reader. The platform owns
-// the login itself, so the client signs out and clears its local caches after this.
-export const deleteAccountData = createServerFn({ method: "POST" })
-  .middleware([requireUser])
-  .handler(async ({ context }) => {
-    const sdk = context.getBase44().asServiceRole;
-    const userId = context.user.id;
-    const removed = {};
-    const targets = [
-      ["bookmarks", "Bookmark"],
-      ["progress", "ReadingProgress"],
-      ["tasbeeh", "TasbeehLog"],
-    ];
-    for (const [key, entity] of targets) {
-      try {
-        const result = await sdk.entities[entity].deleteMany({ created_by_id: userId });
-        removed[key] = result?.deleted ?? result?.count ?? 0;
-      } catch {
-        removed[key] = 0;
-      }
-    }
-    return { ok: true, removed };
-  });
+// Saved records live in the browser. The dialog clears them after this returns.
+export const deleteAccountData = createServerFn({ method: "POST" }).handler(async () => ({ ok: true, removed: {} }));
 
 export const warmHadithIndex = createServerFn({ method: "GET" }).handler(async () => {
   try {

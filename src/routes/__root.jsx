@@ -6,7 +6,6 @@ import { AuthProvider } from "@/lib/AuthContext";
 import { ThemeProvider } from "@/lib/theme";
 import { PrefsProvider } from "@/lib/prefs";
 import { PlayerProvider } from "@/lib/player";
-import { Base44Scripts } from "base44:document";
 import appCss from "@/index.css?url";
 
 export const Route = createRootRoute({
@@ -61,7 +60,6 @@ function RootDocument({ children }) {
       </head>
       <body data-react-root="true">
         {children}
-        <Base44Scripts />
         <Scripts />
       </body>
     </html>

@@ -1,4 +1,4 @@
-import { base44 } from "@/api/base44Client";
+import { account } from "@/lib/account";
 
 const QURAN_KEY = "sakina.progress.quran";
 const HADITH_KEY = "sakina.progress.hadith";
@@ -40,11 +40,11 @@ export async function saveProgress(payload, isAuthenticated) {
       ? { kind: "hadith", collection: payload.collection }
       : { kind: "quran", surah_id: payload.surah_id };
   try {
-    const existing = await base44.entities.ReadingProgress.filter(query, { limit: 1 });
+    const existing = await account.entities.ReadingProgress.filter(query, { limit: 1 });
     const record = existing?.[0] || existing?.items?.[0];
     const body = { ...payload, last_read_at: new Date().toISOString() };
-    if (record) return await base44.entities.ReadingProgress.update(record.id, body);
-    return await base44.entities.ReadingProgress.create(body);
+    if (record) return await account.entities.ReadingProgress.update(record.id, body);
+    return await account.entities.ReadingProgress.create(body);
   } catch {
     return null;
   }
@@ -63,7 +63,7 @@ export function newerProgress(local, remote) {
 export async function loadRemoteProgress(isAuthenticated) {
   if (!isAuthenticated) return null;
   try {
-    const records = await base44.entities.ReadingProgress.list({ sort: "-updated_date", limit: 20 });
+    const records = await account.entities.ReadingProgress.list({ sort: "-updated_date", limit: 20 });
     const items = Array.isArray(records) ? records : records?.items || [];
     return {
       quran: items.find((item) => item.kind === "quran") || null,

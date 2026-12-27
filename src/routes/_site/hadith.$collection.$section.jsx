@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { BookMarked, ChevronLeft, Copy, Loader2, Share2, Volume2 } from "lucide-react";
 import { toast } from "sonner";
-import { base44 } from "@/api/base44Client";
+import { account } from "@/lib/account";
 import { useAuth } from "@/lib/AuthContext";
 import { useAsync } from "@/lib/useAsync";
 import { cachedRead } from "@/lib/offlineCache";
@@ -102,7 +102,7 @@ function HadithSectionPage() {
       toast.error("سجّل الدخول لحفظ الحديث");
       return;
     }
-    await base44.entities.Bookmark.create({
+    await account.entities.Bookmark.create({
       kind: "hadith",
       collection,
       hadith_number: hadith.number,

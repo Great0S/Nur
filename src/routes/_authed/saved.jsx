@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Bookmark, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { base44 } from "@/api/base44Client";
+import { account } from "@/lib/account";
 import { useAsync } from "@/lib/useAsync";
 import PullToRefresh from "@/components/PullToRefresh";
 
@@ -21,7 +21,7 @@ const FILTERS = [
 function SavedPage() {
   const [filter, setFilter] = useState("all");
   const { data, loading, error, reload } = useAsync(
-    () => base44.entities.Bookmark.list({ sort: "-created_date", limit: 200 }),
+    () => account.entities.Bookmark.list({ sort: "-created_date", limit: 200 }),
     []
   );
 
@@ -33,7 +33,7 @@ function SavedPage() {
   });
 
   const remove = async (id) => {
-    await base44.entities.Bookmark.delete(id);
+    await account.entities.Bookmark.delete(id);
     toast.success("تمت الإزالة");
     reload();
   };

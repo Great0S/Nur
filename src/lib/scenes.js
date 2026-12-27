@@ -3,32 +3,27 @@
 export const SCENES = {
   fajr: {
     id: "fajr",
-    image:
-      "https://media.base44.com/images/public/6b0c3ffe354e5ae916adc19c/1b9618fc6606e9304e81823383a91d2a_generated_image.png",
+    gradient: "linear-gradient(180deg, #1a3348 0%, #c57b68 46%, #f3d7c2 100%)",
     motes: true,
   },
   day: {
     id: "day",
-    image:
-      "https://media.base44.com/images/public/6b0c3ffe354e5ae916adc19c/9550585bf783cdfdf0cd17ac274339ee_generated_image.png",
+    gradient: "linear-gradient(180deg, #7eb6d6 0%, #d7ecf4 48%, #efe6cf 100%)",
     motes: true,
   },
   asr: {
     id: "asr",
-    image:
-      "https://media.base44.com/images/public/6b0c3ffe354e5ae916adc19c/b9fa5590b2db5d2739c6c0e3f485bc03_generated_image.png",
+    gradient: "linear-gradient(180deg, #d9894a 0%, #e7c27a 46%, #f4e6c4 100%)",
     motes: true,
   },
   maghrib: {
     id: "maghrib",
-    image:
-      "https://media.base44.com/images/public/6b0c3ffe354e5ae916adc19c/b485b5f1262c0c16124985dfc03e9e53_generated_image.png",
+    gradient: "linear-gradient(180deg, #3a2158 0%, #c45a4a 52%, #e8a06a 100%)",
     motes: true,
   },
   night: {
     id: "night",
-    image:
-      "https://media.base44.com/images/public/6b0c3ffe354e5ae916adc19c/3731582e275a356bfd38bf24f3d83c61_generated_image.png",
+    gradient: "linear-gradient(180deg, #070d18 0%, #15233d 55%, #1d3348 100%)",
     stars: true,
   },
 };

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Flame, RotateCcw } from "lucide-react";
-import { base44 } from "@/api/base44Client";
+import { account } from "@/lib/account";
 import { useAuth } from "@/lib/AuthContext";
 import BackButton from "@/components/BackButton";
 
@@ -63,15 +63,15 @@ function TasbeehPage() {
     if (!isAuthenticated || !loaded || state.count === 0) return undefined;
     const timer = window.setTimeout(async () => {
       try {
-        const existing = await base44.entities.TasbeehLog.filter(
+        const existing = await account.entities.TasbeehLog.filter(
           { day: state.day, zikr: state.zikr },
           { limit: 1 }
         );
         const record = existing?.[0] || existing?.items?.[0];
         if (record) {
-          await base44.entities.TasbeehLog.update(record.id, { count: state.count, target });
+          await account.entities.TasbeehLog.update(record.id, { count: state.count, target });
         } else {
-          await base44.entities.TasbeehLog.create({
+          await account.entities.TasbeehLog.create({
             zikr: state.zikr,
             count: state.count,
             target,

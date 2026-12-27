@@ -45,10 +45,9 @@ export default function NatureBackdrop({ scene = "day" }) {
             item.id === current.id ? "opacity-100" : "opacity-0"
           )}
         >
-          <img
-            src={item.image}
-            alt=""
-            className={cn("h-full w-full object-cover", !reduced && "scene-drift")}
+          <div
+            className={cn("h-full w-full", !reduced && "scene-drift")}
+            style={{ backgroundImage: item.gradient, backgroundSize: "cover" }}
           />
         </div>
       ))}

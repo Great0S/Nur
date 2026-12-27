@@ -3,7 +3,7 @@ import { Bookmark, Flame, LogOut, Moon, Sun } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import { useTheme } from "@/lib/theme";
 import { useAsync } from "@/lib/useAsync";
-import { base44 } from "@/api/base44Client";
+import { account } from "@/lib/account";
 import DeleteAccountDialog from "@/components/DeleteAccountDialog";
 
 export const Route = createFileRoute("/_authed/profile")({
@@ -15,11 +15,11 @@ function ProfilePage() {
   const { user, logout } = useAuth();
   const { mode, cycle } = useTheme();
   const { data: bookmarks } = useAsync(
-    () => base44.entities.Bookmark.list({ sort: "-created_date", limit: 200 }),
+    () => account.entities.Bookmark.list({ sort: "-created_date", limit: 200 }),
     []
   );
   const { data: tasbeeh } = useAsync(
-    () => base44.entities.TasbeehLog.list({ sort: "-created_date", limit: 60 }),
+    () => account.entities.TasbeehLog.list({ sort: "-created_date", limit: 60 }),
     []
   );
 

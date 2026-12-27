@@ -14,7 +14,7 @@ import {
   Type,
 } from "lucide-react";
 import { toast } from "sonner";
-import { base44 } from "@/api/base44Client";
+import { account } from "@/lib/account";
 import { useAuth } from "@/lib/AuthContext";
 import { usePrefs } from "@/lib/prefs";
 import { usePlayer } from "@/lib/player";
@@ -205,7 +205,7 @@ function ReaderPage() {
         if (!isAuthenticated) {
           toast.error("سجّل الدخول لحفظ الآيات");
         } else {
-          await base44.entities.Bookmark.create({
+          await account.entities.Bookmark.create({
             kind: "ayah",
             surah_id: surah.number,
             surah_name: surah.englishName,
@@ -252,7 +252,7 @@ function ReaderPage() {
       toast.error("سجّل الدخول لحفظ الملاحظات");
       return;
     }
-    await base44.entities.Bookmark.create({
+    await account.entities.Bookmark.create({
       kind: "ayah",
       surah_id: surah.number,
       surah_name: surah.englishName,
