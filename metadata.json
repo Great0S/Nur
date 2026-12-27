@@ -1,0 +1,11 @@
+{
+  "name": "Sakina",
+  "description": "A calm, distraction-free companion for the Quran, prayer times and authentic hadith.",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
