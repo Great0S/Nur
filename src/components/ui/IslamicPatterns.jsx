@@ -1,8 +1,10 @@
+import { useId } from "react";
 import { cn } from "@/lib/utils";
 import { digits } from "@/lib/format";
 
 // Delicate 8-pointed Islamic Khatam geometric lattice watermark (pure SVG, zero network assets).
 export function KhatamLattice({ className }) {
+  const patternId = `sakina-khatam-${useId().replace(/:/g, "")}`;
   return (
     <svg
       aria-hidden="true"
@@ -13,7 +15,7 @@ export function KhatamLattice({ className }) {
     >
       <defs>
         <pattern
-          id="sakina-khatam"
+          id={patternId}
           x="0"
           y="0"
           width="88"
@@ -32,7 +34,7 @@ export function KhatamLattice({ className }) {
           </g>
         </pattern>
       </defs>
-      <rect width="100%" height="100%" fill="url(#sakina-khatam)" />
+      <rect width="100%" height="100%" fill={`url(#${patternId})`} />
     </svg>
   );
 }

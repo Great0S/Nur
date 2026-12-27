@@ -204,7 +204,7 @@ function PlayerPage() {
           {/* Primary Listening Stage */}
           <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-between">
             {/* Listening cover stage: an intentional ritual-like cover instead of a generic card */}
-            <div className="player-cover relative flex min-h-[280px] flex-col justify-between overflow-hidden rounded-[30px] p-5 text-white shadow-[0_32px_80px_-42px_hsl(var(--primary)/0.7)] sm:min-h-[330px] sm:p-8">
+            <div className="player-cover relative flex min-h-[220px] flex-col justify-between overflow-hidden rounded-[24px] p-4 text-white shadow-[0_22px_52px_-34px_hsl(var(--primary)/0.55)] sm:min-h-[280px] sm:p-7">
               <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.16]">
                 <svg viewBox="0 0 160 160" className="h-full w-full" preserveAspectRatio="xMidYMid slice">
                   <path d="M80 2 98 25 127 18 134 47 158 64 143 89 151 118 121 126 103 151 80 135 57 151 39 126 9 118 17 89 2 64 26 47 33 18 62 25Z" fill="none" stroke="currentColor" strokeWidth=".7" />
@@ -224,7 +224,7 @@ function PlayerPage() {
                   </p>
                 </div>
                 {track.partsCount > 1 ? (
-                  <span className="shrink-0 rounded-full border border-gold/30 bg-gold-soft/40 px-3 py-1 text-[12px] font-medium tabular-nums text-foreground">
+                  <span className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-[12px] font-medium tabular-nums text-white/90">
                     {digits(track.partIndex + 1, prefs.language)} /{" "}
                     {digits(track.partsCount, prefs.language)}
                   </span>
@@ -240,8 +240,8 @@ function PlayerPage() {
                     exit={{ opacity: 0, y: -10 }}
                     transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                   >
-                    <div className="mx-auto mb-5 flex h-[72px] w-[72px] items-center justify-center rounded-[24px] border-white/20 bg-white/[0.08] shadow-[inset_0_0_28px_rgba(255,255,255,0.06)]">
-                      <AudioEqualizer bars={16} compact className="w-12" />
+                    <div className="mx-auto mb-4 flex h-7 w-[116px] items-center justify-center rounded-full bg-white/[0.06]">
+                      <AudioEqualizer bars={16} compact className="w-[92px]" />
                     </div>
                     <p
                       dir="rtl"
@@ -279,7 +279,7 @@ function PlayerPage() {
                     to="/quran/$surahId"
                     params={{ surahId: String(track.surahId) }}
                     search={{ ayah: track.ayah }}
-                    className="inline-flex min-h-[42px] shrink-0 items-center rounded-full border border-border/70 bg-secondary/60 px-4 text-[12px] font-medium text-foreground transition hover:bg-secondary active:scale-95"
+                    className="inline-flex min-h-[42px] shrink-0 items-center rounded-full bg-white/10 px-4 text-[12px] font-medium text-white transition hover:bg-white/15 active:scale-95"
                   >
                     {isAr ? "افتح في المصحف" : "Open in Reader"}
                   </Link>

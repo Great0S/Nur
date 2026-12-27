@@ -1,19 +1,10 @@
 import { ListMusic, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { usePlayer } from "@/lib/player";
+import AudioEqualizer from "@/components/player/AudioEqualizer";
 import { usePrefs } from "@/lib/prefs";
 import { digits } from "@/lib/format";
 import { cn } from "@/lib/utils";
-
-function EqualizerBars({ className }) {
-  return (
-    <span className={cn("inline-flex h-3.5 items-end gap-[2px]", className)} aria-hidden="true">
-      <span className="eq-bar h-full w-[2.5px] rounded-full bg-gold" style={{ animationDelay: "0ms" }} />
-      <span className="eq-bar h-full w-[2.5px] rounded-full bg-gold" style={{ animationDelay: "220ms" }} />
-      <span className="eq-bar h-full w-[2.5px] rounded-full bg-gold" style={{ animationDelay: "440ms" }} />
-    </span>
-  );
-}
 
 export default function PlayerQueue({ onSelect }) {
   const player = usePlayer();
@@ -98,7 +89,7 @@ export default function PlayerQueue({ onSelect }) {
                     )}
                   >
                     {active && player.isPlaying ? (
-                      <EqualizerBars />
+                      <AudioEqualizer bars={3} compact className="w-5" />
                     ) : (
                       digits(index + 1, prefs.language)
                     )}

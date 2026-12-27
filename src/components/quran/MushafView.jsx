@@ -21,8 +21,10 @@ export default function MushafView({
   onSelect,
 }) {
   const isAr = language === "ar";
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [jumpValue, setJumpValue] = useState("");
 
-  // Group ayahs by real Mushaf page number from Al Quran Cloud (pages 1..604).
+  // Group ayahs by source-provided page within the loaded surah excerpt.
   const pages = useMemo(() => {
     const groups = new Map();
     for (const ayah of surah.ayahs || []) {
@@ -90,7 +92,7 @@ export default function MushafView({
         {/* Subtle center book-spine depth shadow on wide viewports */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 start-0 w-5 bg-gradient-to-e from-black/[0.055] to-transparent sm:w-9 dark:from-black/25"
+          className="pointer-events-none absolute inset-y-0 start-0 w-5 bg-gradient-to-e from-black/[0.06] to-transparent sm:w-9 dark:from-black/25"
         />
 
         {/* Running book header */}
@@ -149,6 +151,16 @@ export default function MushafView({
                   "scroll-mt-24 cursor-pointer rounded-md px-0.5 transition-colors duration-200 hover:bg-gold-soft/45",
                   playing && "bg-gold-soft/75 ring-1 ring-gold/40"
                 )}
+                aria-label={isAr ? `الآية ${digits(ayah.ayah, language)}` : `Ayah ${ayah.ayah}`}
+                aria-current={playing ? "location" : undefined}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelect(ayah);
+                  }
+                }}
               >
                 {stripAyahMarker(ayah.text)}
                 <AyahRosette number={ayah.ayah} language={language} active={playing} />{" "}
@@ -201,9 +213,18 @@ export default function MushafView({
           {isAr ? "السابقة" : "Prev page"}
         </button>
 
-        <div className="text-center text-[12px] font-medium tabular-nums text-muted-foreground">
-          {digits(pageIdx + 1, language)} / {digits(pages.length, language)}
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setJumpValue(String(pages[pageIdx]?.page ?? 1));
+            setJumpOpen((open) => !open);
+          }}
+          aria-expanded={jumpOpen}
+          className="min-h-11 min-w-[72px] rounded-xl px-2 text-center text-[12px] font-medium tabular-nums text-muted-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+        >
+          {isAr ? "ص" : "p."} {digits(pages[pageIdx]?.page ?? 1, language)}
+          <span className="block text-[10px] opacity-70">{digits(pageIdx + 1, language)} / {digits(pages.length, language)}</span>
+        </button>
 
         <button
           type="button"
@@ -215,6 +236,39 @@ export default function MushafView({
           <ChevronLeft className="h-4 w-4" strokeWidth={1.7} />
         </button>
       </div>
+      {jumpOpen ? (
+        <form
+          className="mt-3 flex items-center gap-2 rounded-2xl border-border/70 bg-card p-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const targetPage = Number(jumpValue);
+            const exactIndex = pages.findIndex((item) => item.page === targetPage);
+            const targetIndex = exactIndex >= 0
+              ? exactIndex
+              : pages.reduce((nearest, item, index) =>
+                Math.abs(item.page - targetPage) < Math.abs(pages[nearest].page - targetPage) ? index : nearest, 0);
+            emblaApi?.scrollTo(targetIndex);
+            setJumpOpen(false);
+          }}
+        >
+          <label htmlFor="mushaf-page-jump" className="flex-1 text-[12px] text-muted-foreground">
+            {isAr ? "اذهب إلى صفحة ضمن السورة" : "Go to a page in this surah"}
+          </label>
+          <input
+            id="mushaf-page-jump"
+            type="number"
+            inputMode="numeric"
+            min={pages[0]?.page || 1}
+            max={pages[pages.length - 1]?.page || 604}
+            value={jumpValue}
+            onChange={(event) => setJumpValue(event.target.value)}
+            className="h-11 w-20 rounded-xl border-border bg-background px-2 text-center text-[16px] tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+          />
+          <button type="submit" className="min-h-11 rounded-xl bg-primary px-3 text-[12px] font-medium text-primary-foreground active:scale-95">
+            {isAr ? "اذهب" : "Go"}
+          </button>
+        </form>
+      ) : null}
     </div>
   );
 }

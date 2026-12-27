@@ -317,9 +317,12 @@ export const account = {
     async resetPasswordRequest(email) {
       const normalized = normalizeEmail(email);
       const user = readJson(ACCOUNTS_KEY, []).find((item) => item.email === normalized);
-      if (!user) return {};
       const resetToken = crypto.randomUUID();
       const resets = readJson(RESETS_KEY, []).filter((item) => item.email !== normalized);
+      if (!user) {
+        writeJson(RESETS_KEY, resets);
+        return {};
+      }
       resets.push({
         email: normalized,
         resetTokenHash: await hashToken(resetToken),

@@ -55,7 +55,10 @@ export function PlayerProvider({ children }) {
     const saved = Number(prefs.playerVolume);
     return Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : 1;
   });
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
   const [audioError, setAudioError] = useState("");
+  const [playbackClock, setPlaybackClock] = useState({ currentTime: 0, at: 0, playing: false, speed: 1 });
   const audioARef = useRef(null);
   const audioBRef = useRef(null);
   const activeKeyRef = useRef("a");
@@ -79,6 +82,8 @@ export function PlayerProvider({ children }) {
   const fadeRef = useRef(Number(prefs.ayahFadeMs) || 0);
   const continuousRef = useRef(prefs.continuousPlayback !== false);
 
+
+
   useEffect(() => {
     if (!prefs.ready || prefsSpeedSyncedRef.current) return;
     prefsSpeedSyncedRef.current = true;
@@ -90,6 +95,7 @@ export function PlayerProvider({ children }) {
 
   const setVolume = useCallback((nextVolume) => {
     const clamped = Math.min(1, Math.max(0, Number(nextVolume) || 0));
+    volumeRef.current = clamped;
     setVolumeState(clamped);
     updatePrefs({ playerVolume: clamped });
     [audioARef.current, audioBRef.current].forEach((audio) => {
@@ -207,6 +213,10 @@ export function PlayerProvider({ children }) {
   const track = useMemo(() => trackFrom(item, part), [item, part]);
   trackRef.current = track;
 
+  useEffect(() => {
+    setPlaybackClock((clock) => ({ ...clock, playing: isPlaying, speed }));
+  }, [isPlaying, speed, track?.id]);
+
   // The part that follows the current one: the next ayah, then the next entry.
   const nextTarget = useMemo(() => {
     const parts = item?.parts || [];
@@ -221,6 +231,8 @@ export function PlayerProvider({ children }) {
 
   const playQueue = useCallback((items, startIndex = 0, startPartAt = 0) => {
     if (!items || items.length === 0) return;
+    setPlaybackClock({ currentTime: 0, at: performance.now(), playing: true, speed: speedRef.current });
+    setAudioError("");
     setQueue(items);
     setIndex(Math.min(Math.max(startIndex, 0), items.length - 1));
     setPart(startPartAt);
@@ -242,6 +254,8 @@ export function PlayerProvider({ children }) {
 
   const enqueueAndPlay = useCallback((items) => {
     if (!items || items.length === 0) return;
+    setPlaybackClock({ currentTime: 0, at: performance.now(), playing: true, speed: speedRef.current });
+    setAudioError("");
     // Build from the ref (synced immediately) so two calls in one tick
     // cannot both compute the same start index.
     const start = queueRef.current.length;
@@ -270,8 +284,10 @@ export function PlayerProvider({ children }) {
   // WebViews) accept; a play() from a later effect pass can be refused outright.
   const toggle = useCallback(() => {
     const nextValue = !isPlayingRef.current;
-    setIsPlaying(nextValue);
     const audio = activeAudio();
+    const time = audio?.currentTime || 0;
+    setPlaybackClock({ currentTime: time, at: performance.now(), playing: nextValue, speed: speedRef.current });
+    setIsPlaying(nextValue);
     if (!audio) return;
     if (!nextValue) {
       audio.pause();
@@ -283,8 +299,11 @@ export function PlayerProvider({ children }) {
     if (audio.ended || (audio.duration && audio.currentTime >= audio.duration - 0.05)) {
       audio.currentTime = 0;
     }
-    audio.volume = 1;
-    const promise = audio.play();
+    // Keep the user-selected recitation level; resetting to full volume here
+    // made the visible volume control disagree with what was actually heard.
+    audio.volume = volumeRef.current;
+    const promise = audio.play(); 
+    promise?.then?.(() => setPlaybackClock({ currentTime: audio.currentTime || 0, at: performance.now(), playing: true, speed: speedRef.current }));
     if (promise && promise.catch) {
       promise.catch((error) => {
         if (error?.name === "NotAllowedError") setIsPlaying(false);
@@ -381,11 +400,15 @@ export function PlayerProvider({ children }) {
     if (audio && audio.readyState > 0) {
       try {
         audio.currentTime = clamped;
+        setCurrentTime(clamped);
+        setPlaybackClock({ currentTime: clamped, at: performance.now(), playing: !audio.paused, speed: audio.playbackRate || speedRef.current });
       } catch {
         /* browser rejected seek before metadata */
       }
+    } else {
+      setCurrentTime(clamped);
+      setPlaybackClock({ currentTime: clamped, at: performance.now(), playing: isPlayingRef.current, speed: speedRef.current });
     }
-    setCurrentTime(clamped);
   }, []);
 
   const setSleepTimer = useCallback((minutes) => {
@@ -453,10 +476,12 @@ export function PlayerProvider({ children }) {
       });
       setCurrentTime(0);
       setDuration(0);
+      setPlaybackClock({ currentTime: 0, at: performance.now(), playing: false, speed });
     }
     audio.playbackRate = speed;
     if (isPlaying) {
       setAudioError("");
+      setPlaybackClock({ currentTime: audio.currentTime || 0, at: performance.now(), playing: true, speed });
       warmAhead(queueRef.current[indexRef.current], partRef.current);
       if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration);
       startPart(activeKeyRef.current, track.url);
@@ -569,10 +594,12 @@ export function PlayerProvider({ children }) {
       other.playbackRate = speedRef.current;
       startPart(key, target.url);
       setCurrentTime(0);
+      setPlaybackClock({ currentTime: 0, at: performance.now(), playing: true, speed: speedRef.current });
       if (Number.isFinite(other.duration) && other.duration > 0) setDuration(other.duration);
       setIndex(target.index);
       setPart(target.part);
       const promise = other.play();
+      promise?.then?.(() => setPlaybackClock({ currentTime: other.currentTime || 0, at: performance.now(), playing: true, speed: speedRef.current }));
       if (promise && promise.catch) {
         promise.catch(() => {
           // A WebView can refuse the element that was never pressed: carry on in
@@ -644,9 +671,19 @@ export function PlayerProvider({ children }) {
   const audioProps = (key) => ({
     preload: "auto",
     volume,
+    onVolumeChange: (event) => {
+      if (key !== activeKeyRef.current) return;
+      const actual = event.currentTarget.volume;
+      if (Math.abs(actual - volumeRef.current) > 0.01) {
+        volumeRef.current = actual;
+        setVolumeState(actual);
+      }
+    },
     onTimeUpdate: (event) => {
       if (key !== activeKeyRef.current) return;
-      setCurrentTime(event.currentTarget.currentTime);
+      const current = event.currentTarget.currentTime;
+      setCurrentTime(current);
+      setPlaybackClock({ currentTime: current, at: performance.now(), playing: !event.currentTarget.paused, speed: event.currentTarget.playbackRate || speedRef.current });
     },
     onLoadedMetadata: (event) => {
       if (key !== activeKeyRef.current) return;
@@ -674,6 +711,7 @@ export function PlayerProvider({ children }) {
       duration,
       volume,
       audioError,
+      playbackClock,
       progress: duration > 0 ? currentTime / duration : 0,
       playQueue,
       playItem,
@@ -707,6 +745,7 @@ export function PlayerProvider({ children }) {
       duration,
       volume,
       audioError,
+      playbackClock,
       playQueue,
       playItem,
       enqueue,

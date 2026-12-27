@@ -640,3 +640,43 @@ input[type="range"]::-moz-range-thumb {
   .home-band-3 { background-image: var(--home-band-3), radial-gradient(ellipse at 20% 80%, hsl(var(--gold) / 0.08), transparent 50%); }
   .mushaf-paper > div:first-child { background-color: hsl(var(--card) / 0.18); box-shadow: inset 0 0 0 3px hsl(var(--gold) / 0.07); }
 }
+
+
+@layer components {
+  .waveform-scrubber {
+    --wave-active: hsl(var(--gold));
+    --wave-inactive: hsl(var(--foreground) / 0.19);
+    isolation: isolate;
+    background: linear-gradient(180deg, hsl(var(--background) / 0.38), hsl(var(--background) / 0.12));
+    border: 1px solid hsl(var(--foreground) / 0.055);
+  }
+  .waveform-scrubber::before {
+    position: absolute;
+    inset-inline: 0.75rem;
+    top: 50%;
+    height: 1px;
+    content: "";
+    background: hsl(var(--foreground) / 0.11);
+    transform: translateY(-50%);
+  }
+  .waveform-bar {
+    height: var(--bar-height);
+    min-width: 1px;
+    background-color: var(--wave-inactive);
+    transform: scaleY(var(--bar-scale, 1));
+    transform-origin: center;
+    transition: background-color 120ms ease-out, opacity 120ms ease-out;
+  }
+  .waveform-bar.is-played { background-color: var(--wave-active); }
+  .waveform-head { background: var(--wave-active); box-shadow: 0 0 12px hsl(var(--gold) / 0.52); }
+  .waveform-head-glow { background: hsl(var(--gold) / 0.2); }
+  .waveform-head-dot { background: hsl(var(--gold)); box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 12px hsl(var(--gold) / 0.65); }
+  @media (prefers-reduced-motion: reduce) {
+    .waveform-bar { transition: none; }
+  }
+}
+
+@layer components {
+  .player-cover { box-shadow: 0 22px 52px -34px hsl(var(--primary) / 0.55); }
+  [data-theme="amoled"] .player-cover { background: radial-gradient(90% 75% at 100% 0%, hsl(var(--gold) / 0.18), transparent 62%), linear-gradient(145deg, #071410, #020705 70%); }
+}

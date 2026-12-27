@@ -64,10 +64,10 @@ export default function AudioEqualizer({ className, bars = BAR_COUNT, compact = 
           key={index}
           ref={(el) => { barRefs.current[index] = el; }}
           className={cn(
-            "h-full rounded-full bg-gradient-to-t from-primary via-gold to-gold/75",
-            compact ? (bars > 3 ? "w-[2px] shrink-0" : "w-[3px] shrink-0") : "w-[4px] shrink-0"
+            "rounded-full bg-gold transition-opacity duration-150",
+            compact ? (bars > 3 ? "h-[76%] w-[2px] shrink-0" : "h-[86%] w-[3px] shrink-0") : "h-[78%] w-[4px] shrink-0"
           )}
-          style={{ transform: "scaleY(0.1)", transformOrigin: "center" }}
+          style={{ transform: "scaleY(0.35)", transformOrigin: "center" }}
         />
       ))}
     </div>
