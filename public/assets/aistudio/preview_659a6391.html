@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sakina — Exact Mushaf Page Prototype</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: #101713; color: #eee9de; font-family: system-ui, sans-serif; }
+    .toolbar { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 16px; border-bottom: 1px solid #29382f; }
+    button, select { color: inherit; background: #1b2821; border: 1px solid #405246; border-radius: 9px; padding: 9px 12px; font: inherit; }
+    button { cursor: pointer; }
+    button[aria-pressed="true"] { border-color: #c3a055; background: #34402f; }
+    .stage { display: grid; place-items: start center; padding: 28px 14px 40px; }
+    .page { position: relative; width: min(100%, 475px); aspect-ratio: 475 / 690; }
+    .image-area { position: absolute; inset: 1.449275% 2.105263%; overflow: hidden; }
+    .image-area img { width: 100%; height: 100%; object-fit: fill; display: block; user-select: none; }
+    .hit { position: absolute; z-index: 2; display: block; margin: 0; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; cursor: pointer; }
+    .hit:hover { background: #c3a05522; border-color: #99773166; }
+    .hit.selected { background: #c3a05538; border-color: #997731aa; }
+    .hit.debug { background: #dc2d2d19; border: 1px dashed #dc2d2d; }
+    .foot { color: #adad9f; font-size: 12px; text-align: center; padding: 0 18px 24px; }
+  </style>
+</head>
+<body>
+  <header class="toolbar">
+    <label for="page">Page image</label>
+    <select id="page"><option value="2">Page 2 — provided hotspots</option><option value="3">Page 3 — artwork only</option></select>
+    <button id="debug" type="button" aria-pressed="false">Show hitboxes</button>
+    <button id="clear" type="button">Clear selection</button>
+    <span id="status" aria-live="polite">Page 2 · Ayah 1 selected</span>
+  </header>
+  <main class="stage">
+    <div class="page">
+      <div class="image-area" id="canvas">
+        <img id="pageImage" src="public/mushaf/pages/2.png" width="456" height="672" alt="Mushaf page 2" />
+      </div>
+    </div>
+  </main>
+  <p class="foot">The page is rendered from the original image. Transparent hit areas are positioned over it using the coordinates supplied in the HTML.</p>
+<script>
+  const W = 455, H = 670;
+  const areas = [
+    { id:'2_1__hilite_1', ayah:1, top:270, left:80, width:296, height:20 },
+    { id:'2_1__hilite_2', ayah:1, top:314, left:278, width:98, height:20 },
+    { id:'2_1__hilite_3', ayah:1, top:290, left:80, width:296, height:24 },
+    { id:'2_2__hilite_1', ayah:2, top:314, left:80, width:198, height:20 },
+    { id:'2_2__hilite_2', ayah:2, top:342, left:279, width:97, height:20 },
+    { id:'2_3__hilite_1', ayah:3, top:342, left:80, width:199, height:20 },
+    { id:'2_3__hilite_2', ayah:3, top:370, left:226, width:150, height:20 },
+    { id:'2_4__hilite_1', ayah:4, top:370, left:80, width:146, height:20 },
+    { id:'2_4__hilite_2', ayah:4, top:395, left:133, width:243, height:20 },
+    { id:'2_5__hilite_1', ayah:5, top:395, left:80, width:53, height:20 },
+    { id:'2_5__hilite_2', ayah:5, top:447, left:186, width:190, height:20 },
+    { id:'2_5__hilite_3', ayah:5, top:415, left:80, width:296, height:32 },
+  ];
+  const canvas = document.getElementById('canvas');
+  const pageSelect = document.getElementById('page');
+  const image = document.getElementById('pageImage');
+  const status = document.getElementById('status');
+  let selected = 1, debug = false;
+  function render() {
+    canvas.querySelectorAll('.hit').forEach(el => el.remove());
+    const page = Number(pageSelect.value);
+    image.src = `public/mushaf/pages/${page}.png`;
+    image.alt = `Mushaf page ${page}`;
+    if (page === 2) {
+      for (const a of areas) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'hit';
+        b.classList.toggle('selected', selected === a.ayah);
+        b.classList.toggle('debug', debug);
+        b.style.top = `${a.top / H * 100}%`;
+        b.style.left = `${a.left / W * 100}%`;
+        b.style.width = `${a.width / W * 100}%`;
+        b.style.height = `${a.height / H * 100}%`;
+        b.setAttribute('aria-label', `Select ayah ${a.ayah}`);
+        b.title = `Ayah ${a.ayah}`;
+        b.addEventListener('click', () => { selected = a.ayah; render(); });
+        canvas.appendChild(b);
+      }
+      status.textContent = `Page 2 · ${selected ? `Ayah ${selected} selected` : 'No ayah selected'}`;
+    } else {
+      status.textContent = 'Page 3 · artwork only; no hitbox coordinates supplied';
+    }
+  }
+  pageSelect.addEventListener('change', render);
+  document.getElementById('debug').addEventListener('click', e => { debug = !debug; e.currentTarget.setAttribute('aria-pressed', String(debug)); render(); });
+  document.getElementById('clear').addEventListener('click', () => { selected = null; render(); });
+  render();
+</script>
+</body>
+</html>

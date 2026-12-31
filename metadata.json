@@ -1,6 +1,6 @@
 {
   "name": "Sakina",
-  "description": "A calm, distraction-free companion for the Quran, prayer times and authentic hadith.",
+  "description": "Sakina by Nurway — a calm, ad-free, AI-free companion for the 604-page Madinah Mushaf, prayer times, and authentic hadith.",
   "capabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ],

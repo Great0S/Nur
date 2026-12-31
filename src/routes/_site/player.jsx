@@ -4,7 +4,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronDown,
   Gauge,
-  Volume2,
   ListMusic,
   Pause,
   Play,
@@ -13,25 +12,31 @@ import {
   SkipBack,
   SkipForward,
   Timer,
+  Volume2,
 } from "lucide-react";
 import { usePlayer } from "@/lib/player";
 import { usePrefs } from "@/lib/prefs";
-import { rebuildSurahItem } from "@/lib/quran";
-import { reciterLabel } from "@/lib/quran";
-import { reciterOptions } from "@/lib/reciters";
+import { reciterLabel, resolveRebuildSurahItem } from "@/lib/quran";
+import { isHafsCompatible, resolveReciter } from "@/lib/reciters";
 import { digits } from "@/lib/format";
 import QueuePicker from "@/components/player/QueuePicker";
 import LiveWave from "@/components/player/LiveWave";
 import AudioEqualizer from "@/components/player/AudioEqualizer";
 import PlayerQueue from "@/components/player/PlayerQueue";
-import SelectSheet from "@/components/ui/SelectSheet";
+import ReciterSelectSheet from "@/components/quran/ReciterSelectSheet";
 import BottomSheet from "@/components/ui/BottomSheet";
 import BackButton from "@/components/BackButton";
+import {
+  CornerFiligree,
+  DiamondDivider,
+  KhatamLattice,
+  RecitationMandala,
+} from "@/components/ui/IslamicPatterns";
 import { hapticTick } from "@/lib/nativeBridge";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_site/player")({
-  head: () => ({ meta: [{ title: "المشغّل — سكينة" }] }),
+  head: () => ({ meta: [{ title: "Audio Player — Sakina by Nurway" }] }),
   component: PlayerPage,
 });
 
@@ -47,7 +52,7 @@ function formatTime(seconds) {
 function PlayerPage() {
   const player = usePlayer();
   const { prefs, update, t } = usePrefs();
-  const isAr = prefs.language === "ar";
+  const isAr = prefs.language !== "en";
 
   const [queueOpen, setQueueOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -66,58 +71,91 @@ function PlayerPage() {
       ? Math.max(0, Math.ceil((player.sleepAt - Date.now()) / 60000))
       : null;
 
-  const reciterChoices = reciterOptions(prefs.language);
   const track = player.track;
   const activeReciter = prefs.playerReciter || prefs.reciter;
+  const activeReciterEntry = resolveReciter(activeReciter);
   const hasSurahs = player.queue.some((item) => item.kind === "quran");
+  const isNonHafs =
+    track?.kind === "quran" &&
+    ((player.item?.ayahSystem && player.item.ayahSystem !== "hafs-6236") ||
+      !isHafsCompatible(activeReciterEntry));
 
-  const changeReciter = (reciter) => {
+  const changeReciter = async (reciter) => {
     update({ playerReciter: reciter });
-    player.replaceQueue(
+    const nextItems = await Promise.all(
       player.queue.map((item) =>
         item.kind === "quran"
-          ? rebuildSurahItem(item, reciter, prefs.downloadQuality, prefs.language)
+          ? resolveRebuildSurahItem(item, reciter, prefs.downloadQuality, prefs.language)
           : item
       )
     );
+    player.replaceQueue(nextItems);
   };
 
   if (!track) {
     return (
       <div
-        className="relative flex min-h-[100dvh] flex-col bg-background text-foreground"
+        className="relative min-h-[100dvh] bg-background text-foreground"
         style={{
           paddingTop: "calc(1rem + env(safe-area-inset-top))",
-          paddingBottom: "calc(2rem + env(safe-area-inset-bottom))",
+          paddingBottom: "calc(2.5rem + env(safe-area-inset-bottom))",
         }}
       >
-        <div className="mx-auto flex w-full max-w-lg items-center justify-between px-4">
-          <BackButton fallback="/quran" label={isAr ? "رجوع" : "Back"} />
-          <p className="text-[13px] font-medium text-muted-foreground">{t("player.title")}</p>
-          <span className="h-11 w-11" aria-hidden="true" />
-        </div>
+        <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-10">
+          <header className="flex items-center justify-between gap-3 border-b border-border/70 pb-3">
+            <BackButton fallback="/quran" label={isAr ? "رجوع" : "Back"} />
+            <p className="text-[13px] font-medium text-muted-foreground">{t("player.title")}</p>
+            <Link
+              to="/offline"
+              className="inline-flex min-h-[44px] items-center whitespace-nowrap text-[12.5px] font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {isAr ? "المكتبة الصوتية" : "Offline audio"}
+            </Link>
+          </header>
 
-        <div className="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center px-5 py-8 text-center">
-          <div className="flex h-20 w-20 items-center justify-center rounded-[28px] border border-gold/30 bg-gold-soft/30 text-gold shadow-[0_18px_40px_-24px_hsl(var(--gold)/0.55)]">
-            <ListMusic className="h-8 w-8" strokeWidth={1.5} />
+          {/* Full-canvas 2-column listening sanctuary idle state */}
+          <div className="mt-8 grid items-center gap-10 lg:mt-12 lg:grid-cols-12 lg:gap-12">
+            <section className="relative flex flex-col items-center justify-center overflow-hidden rounded-[22px] border border-gold/30 bg-card px-6 py-12 text-center lg:col-span-6 lg:min-h-[460px]">
+              <KhatamLattice className="absolute inset-0 text-gold/[0.06]" />
+              <CornerFiligree className="absolute start-3.5 top-3.5" />
+              <CornerFiligree className="absolute end-3.5 top-3.5 -scale-x-100" />
+              <CornerFiligree className="absolute bottom-3.5 start-3.5 -scale-y-100" />
+              <CornerFiligree className="absolute bottom-3.5 end-3.5 scale-[-1]" />
+
+              <div className="relative flex flex-col items-center">
+                <RecitationMandala className="h-[200px] w-[200px] sm:h-[228px] sm:w-[228px]" />
+                <h1 className="mt-5 font-display text-[28px] font-normal leading-tight text-foreground sm:text-[32px]">
+                  {t("player.nothing")}
+                </h1>
+                <p className="mt-2 max-w-sm text-[13.5px] leading-relaxed text-muted-foreground">
+                  {t("player.nothingHint")}
+                </p>
+                <DiamondDivider className="my-5 w-40" />
+                <Link
+                  to="/quran"
+                  className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full bg-primary px-6 text-[13px] font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-[0.98]"
+                >
+                  {t("player.browse")}
+                </Link>
+              </div>
+            </section>
+
+            <section className="lg:col-span-6">
+              <div className="border-b border-border/80 pb-3">
+                <h2 className="font-display text-[22px] font-normal text-foreground">
+                  {isAr ? "ابدأ بقراءة مختارة" : "Begin a quiet listening session"}
+                </h2>
+                <p className="mt-1 text-[13px] text-muted-foreground">
+                  {isAr
+                    ? "اختر سورة أو ذكرًا لإضافته إلى قائمة التلاوة فورًا."
+                    : "Choose a surah or remembrance to start your queue immediately."}
+                </p>
+              </div>
+              <div className="mt-5">
+                <QueuePicker />
+              </div>
+            </section>
           </div>
-          <h1 className="mt-6 font-display text-[28px] font-light tracking-tight">
-            {t("player.nothing")}
-          </h1>
-          <p className="mt-2 max-w-xs text-[13.5px] leading-relaxed text-muted-foreground">
-            {t("player.nothingHint")}
-          </p>
-
-          <div className="mt-7 w-full text-start">
-            <QueuePicker />
-          </div>
-
-          <Link
-            to="/quran"
-            className="mt-5 inline-flex min-h-[44px] items-center rounded-full px-5 text-[13px] font-medium text-primary underline-offset-4 hover:underline"
-          >
-            {t("player.browse")}
-          </Link>
         </div>
       </div>
     );
@@ -128,50 +166,45 @@ function PlayerPage() {
       className="relative min-h-[100dvh] overflow-x-hidden bg-background text-foreground"
       style={{
         paddingTop: "calc(0.75rem + env(safe-area-inset-top))",
-        paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom))",
+        paddingBottom: "calc(2rem + env(safe-area-inset-bottom))",
       }}
     >
-      {/* Subtle atmospheric emerald + gold halo adapting cleanly to Light, Dark & AMOLED */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 overflow-hidden"
-      >
-        <div
-          className="absolute -top-32 start-1/2 h-[380px] w-[520px] -translate-x-1/2 rounded-full opacity-40 blur-3xl rtl:translate-x-1/2"
-          style={{
-            background:
-              "radial-gradient(circle, hsl(var(--primary) / 0.22) 0%, hsl(var(--gold) / 0.14) 55%, transparent 75%)",
-          }}
-        />
-      </div>
-
       <div className="relative mx-auto flex min-h-[calc(100dvh-2.25rem)] w-full max-w-6xl flex-col px-4 sm:px-6 lg:px-10">
         {/* Top chrome */}
-        <header className="flex items-center justify-between gap-2">
+        <header className="flex items-center justify-between gap-2 border-b border-border/60 pb-3">
           <Link
             to="/quran"
             aria-label={isAr ? "تصغير المشغّل" : "Minimize player"}
-            className="flex h-11 w-11 items-center justify-center rounded-full border border-border/70 bg-card/80 text-foreground backdrop-blur transition hover:bg-secondary active:scale-95"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-border/70 bg-card text-foreground transition hover:bg-secondary active:scale-95"
           >
             <ChevronDown className="h-5 w-5" strokeWidth={1.7} />
           </Link>
 
           <div className="min-w-0 flex-1 text-center">
-            <p className="truncate text-[12px] font-medium text-muted-foreground">
-              {t("player.nowPlaying")}
-            </p>
+            <p className="truncate text-[12px] text-muted-foreground">{t("player.nowPlaying")}</p>
             <p className="truncate text-[13.5px] font-medium text-foreground">
               {track.kind === "quran"
                 ? reciterLabel(activeReciter, prefs.language)
                 : track.subtitle}
             </p>
+            {track.kind === "quran" ? (
+              <p className="truncate text-[11px] text-muted-foreground">
+                {[
+                  player.item?.riwayahLabel?.[isAr ? "ar" : "en"] ||
+                    activeReciterEntry?.riwayahLabel?.[isAr ? "ar" : "en"],
+                  player.item?.attribution || activeReciterEntry?.attribution,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-1.5">
             <Link
               to="/settings"
               aria-label={isAr ? "إعدادات المشغّل" : "Player settings"}
-              className="flex h-11 w-11 items-center justify-center rounded-full border-border/70 bg-card/80 text-foreground backdrop-blur transition hover:bg-secondary active:scale-95"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-border/70 bg-card text-foreground transition hover:bg-secondary active:scale-95"
             >
               <Gauge className="h-4 w-4" strokeWidth={1.7} />
             </Link>
@@ -179,7 +212,7 @@ function PlayerPage() {
               type="button"
               onClick={() => setAddOpen(true)}
               aria-label={t("player.addToQueue")}
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-border/70 bg-card/80 text-foreground backdrop-blur transition hover:bg-secondary active:scale-95"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-border/70 bg-card text-foreground transition hover:bg-secondary active:scale-95"
             >
               <Plus className="h-5 w-5" strokeWidth={1.7} />
             </button>
@@ -187,7 +220,7 @@ function PlayerPage() {
               type="button"
               onClick={() => setQueueOpen(true)}
               aria-label={t("player.queue")}
-              className="relative flex h-11 w-11 items-center justify-center rounded-full border border-border/70 bg-card/80 text-foreground backdrop-blur transition hover:bg-secondary active:scale-95 lg:hidden"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full border border-border/70 bg-card text-foreground transition hover:bg-secondary active:scale-95 lg:hidden"
             >
               <ListMusic className="h-[18px] w-[18px]" strokeWidth={1.7} />
               {player.queue.length > 0 ? (
@@ -199,39 +232,36 @@ function PlayerPage() {
           </div>
         </header>
 
-        {/* Main responsive studio grid */}
-        <div className="mt-5 grid flex-1 items-center gap-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)] lg:items-start lg:pt-4">
+        {/* Main responsive listening studio grid */}
+        <div className="mt-6 grid flex-1 items-start gap-8 lg:grid-cols-12 lg:gap-10">
           {/* Primary Listening Stage */}
-          <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-between">
-            {/* Listening cover stage: an intentional ritual-like cover instead of a generic card */}
-            <div className="player-cover relative flex min-h-[220px] flex-col justify-between overflow-hidden rounded-[24px] p-4 text-white shadow-[0_22px_52px_-34px_hsl(var(--primary)/0.55)] sm:min-h-[280px] sm:p-7">
-              <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.16]">
-                <svg viewBox="0 0 160 160" className="h-full w-full" preserveAspectRatio="xMidYMid slice">
-                  <path d="M80 2 98 25 127 18 134 47 158 64 143 89 151 118 121 126 103 151 80 135 57 151 39 126 9 118 17 89 2 64 26 47 33 18 62 25Z" fill="none" stroke="currentColor" strokeWidth=".7" />
-                  <path d="M80 18 94 39 119 34 125 58 145 72 132 94 139 119 113 125 98 145 80 131 62 145 47 125 21 119 28 94 15 72 35 58 41 34 66 39Z" fill="none" stroke="currentColor" strokeWidth=".6" />
-                  <circle cx="80" cy="80" r="36" fill="none" stroke="currentColor" strokeWidth=".7" />
-                  <circle cx="80" cy="80" r="25" fill="none" stroke="currentColor" strokeWidth=".7" />
-                </svg>
-              </div>
-              <div aria-hidden="true" className="pointer-events-none absolute -end-20 -top-24 h-64 w-64 rounded-full border-white/10 shadow-[0_0_0_24px_rgba(255,255,255,0.025),0_0_0_48px_rgba(255,255,255,0.02)]" />
-              <div className="pointer-events-none absolute inset-x-10 top-0 z-10 h-px bg-gradient-to-r from-transparent via-white/45 to-transparent" />
+          <div className="flex w-full flex-col lg:col-span-7">
+            {/* Illuminated emerald manuscript listening cover */}
+            <div className="player-cover relative flex min-h-[260px] flex-col justify-between overflow-hidden rounded-[22px] border border-gold/30 p-5 text-white shadow-[0_24px_56px_-36px_hsl(var(--primary)/0.6)] sm:min-h-[310px] sm:p-8">
+              <KhatamLattice className="absolute inset-0 text-white/[0.08]" />
+              <CornerFiligree className="absolute start-3 top-3 text-white/40" />
+              <CornerFiligree className="absolute end-3 top-3 -scale-x-100 text-white/40" />
+              <CornerFiligree className="absolute bottom-3 start-3 -scale-y-100 text-white/40" />
+              <CornerFiligree className="absolute bottom-3 end-3 scale-[-1] text-white/40" />
 
-              <div className="relative z-10 flex items-center justify-between gap-3">
+              <div className="relative z-10 flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/60">{isAr ? "ورد التلاوة" : "RECITATION"}</p>
-                  <p className="mt-1 truncate font-display text-[19px] font-medium text-white">
+                  <p className="text-[12px] font-medium text-white/75">
+                    {isAr ? "ورد التلاوة" : "Recitation"}
+                  </p>
+                  <p className="mt-1 truncate font-display text-[22px] font-normal text-white">
                     {track.title}
                   </p>
                 </div>
                 {track.partsCount > 1 ? (
-                  <span className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-[12px] font-medium tabular-nums text-white/90">
+                  <span className="shrink-0 text-[12.5px] font-medium tabular-nums text-white/85">
                     {digits(track.partIndex + 1, prefs.language)} /{" "}
                     {digits(track.partsCount, prefs.language)}
                   </span>
                 ) : null}
               </div>
 
-              <div className="my-6 flex-1 flex flex-col justify-center">
+              <div className="relative z-10 my-7 flex flex-1 flex-col justify-center">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={track.id}
@@ -240,17 +270,44 @@ function PlayerPage() {
                     exit={{ opacity: 0, y: -10 }}
                     transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                   >
-                    <div className="mx-auto mb-4 flex h-7 w-[116px] items-center justify-center rounded-full bg-white/[0.06]">
-                      <AudioEqualizer bars={16} compact className="w-[92px]" />
+                    <div className="mx-auto mb-5 flex h-7 w-[112px] items-center justify-center rounded-full bg-white/[0.08]">
+                      <AudioEqualizer bars={16} compact className="w-[88px]" />
                     </div>
                     <p
                       dir="rtl"
-                      className="select-text text-center font-quran text-[clamp(25px,6.2vw,38px)] leading-[1.85] text-white"
+                      className="select-text text-center font-quran text-[clamp(26px,5.6vw,40px)] leading-[1.9] text-white"
                     >
-                      {track.arabic}
+                      {player.activeTiming?.ayah === track.ayah &&
+                      player.activeTiming?.wordIndex > 0 &&
+                      track.arabic
+                        ? track.arabic
+                            .trim()
+                            .split(/\s+/)
+                            .map((word, idx) => {
+                              const activeWord = idx + 1 === player.activeTiming.wordIndex;
+                              return (
+                                <span
+                                  key={`${track.id}-w-${idx}`}
+                                  className={cn(
+                                    "inline-block rounded px-0.5 transition-colors duration-150",
+                                    activeWord ? "bg-white/20 text-[#f5df9c]" : ""
+                                  )}
+                                >
+                                  {word}{" "}
+                                </span>
+                              );
+                            })
+                        : track.arabic}
                     </p>
+                    {isNonHafs ? (
+                      <p className="mx-auto mt-2 inline-flex rounded-full border border-white/20 bg-white/10 px-3 py-0.5 text-[11px] text-white/85">
+                        {isAr
+                          ? "تلاوة برواية غير حفص — نص العرض مطابق لمصحف حفص"
+                          : "Non-Hafs recitation — displayed text follows Hafs numbering"}
+                      </p>
+                    ) : null}
                     {track.translation ? (
-                      <p className="mx-auto mt-4 max-w-[52ch] select-text text-center text-[13.5px] leading-[1.75] text-white/65">
+                      <p className="mx-auto mt-4 max-w-[54ch] select-text text-center font-display text-[15px] leading-[1.7] text-white/75">
                         {track.translation}
                       </p>
                     ) : null}
@@ -258,16 +315,14 @@ function PlayerPage() {
                 </AnimatePresence>
               </div>
 
-              <div className="relative z-10 flex items-center justify-between gap-3 pt-2">
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 pt-2">
                 {hasSurahs ? (
                   <div className="min-w-0 flex-1 max-w-[260px]">
-                    <SelectSheet
+                    <ReciterSelectSheet
                       value={activeReciter}
                       onChange={changeReciter}
                       title={t("common.reciter")}
-                      searchable
-                      className="min-h-[42px] rounded-full border-white/15 bg-white/10 px-3.5 text-[12.5px] text-white"
-                      options={reciterChoices}
+                      className="min-h-[42px] rounded-full border-white/20 bg-white/10 px-3.5 text-[12.5px] text-white"
                     />
                   </div>
                 ) : (
@@ -279,7 +334,7 @@ function PlayerPage() {
                     to="/quran/$surahId"
                     params={{ surahId: String(track.surahId) }}
                     search={{ ayah: track.ayah }}
-                    className="inline-flex min-h-[42px] shrink-0 items-center rounded-full bg-white/10 px-4 text-[12px] font-medium text-white transition hover:bg-white/15 active:scale-95"
+                    className="inline-flex min-h-[42px] shrink-0 items-center whitespace-nowrap rounded-full border border-white/20 bg-white/10 px-4 text-[12.5px] font-medium text-white transition hover:bg-white/20 active:scale-95"
                   >
                     {isAr ? "افتح في المصحف" : "Open in Reader"}
                   </Link>
@@ -292,7 +347,7 @@ function PlayerPage() {
               <LiveWave formatTime={formatTime} />
             </div>
 
-            {/* Recitation volume: independent of OS device volume */}
+            {/* Recitation volume */}
             <div className="mt-5 flex items-center gap-3 px-1">
               <Volume2 className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.7} />
               <input
@@ -305,14 +360,18 @@ function PlayerPage() {
                 aria-label={isAr ? "مستوى صوت التلاوة" : "Recitation volume"}
                 className="h-1 w-full cursor-pointer appearance-none rounded-full bg-border accent-[hsl(var(--primary))]"
               />
-              <span className="w-9 text-end text-[11px] tabular-nums text-muted-foreground">{Math.round(player.volume * 100)}%</span>
+              <span className="w-10 text-end text-[11.5px] tabular-nums text-muted-foreground">
+                {Math.round(player.volume * 100)}%
+              </span>
             </div>
             {player.audioError ? (
-              <p role="status" className="mt-2 text-center text-[12px] text-destructive">{isAr ? "تعذّر تحميل الصوت. تحقق من الاتصال." : player.audioError}</p>
+              <p role="status" className="mt-2 text-center text-[12.5px] text-destructive">
+                {isAr ? "تعذّر تحميل الصوت. تحقق من الاتصال." : player.audioError}
+              </p>
             ) : null}
 
             {/* Hero Transport Controls */}
-            <div className="mt-4 flex items-center justify-center gap-6">
+            <div className="mt-5 flex items-center justify-center gap-7">
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.9 }}
@@ -358,8 +417,8 @@ function PlayerPage() {
               </motion.button>
             </div>
 
-            {/* Clean Bottom Utility Dock */}
-            <div className="mt-6 grid grid-cols-3 gap-2.5">
+            {/* Quiet hairline-divided utility strip */}
+            <div className="mt-7 grid grid-cols-3 divide-x divide-border/70 border-y border-border/70 rtl:divide-x-reverse">
               <button
                 type="button"
                 aria-pressed={player.loop}
@@ -368,24 +427,20 @@ function PlayerPage() {
                   player.setLoop(!player.loop);
                 }}
                 className={cn(
-                  "flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 text-[12.5px] font-medium transition active:scale-[0.97]",
-                  player.loop
-                    ? "border-gold/50 bg-gold-soft/45 text-foreground"
-                    : "border-border/70 bg-card/70 text-muted-foreground hover:text-foreground"
+                  "flex min-h-[50px] items-center justify-center gap-2 whitespace-nowrap px-3 text-[12.5px] font-medium transition",
+                  player.loop ? "text-gold-ink" : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Repeat className="h-4 w-4 shrink-0" strokeWidth={player.loop ? 2 : 1.6} />
-                <span className="truncate">{t("common.loop")}</span>
+                <span>{t("common.loop")}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSpeedOpen(true)}
                 className={cn(
-                  "flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 text-[12.5px] font-medium tabular-nums transition active:scale-[0.97]",
-                  player.speed !== 1
-                    ? "border-gold/50 bg-gold-soft/45 text-foreground"
-                    : "border-border/70 bg-card/70 text-muted-foreground hover:text-foreground"
+                  "flex min-h-[50px] items-center justify-center gap-2 whitespace-nowrap px-3 text-[12.5px] font-medium tabular-nums transition",
+                  player.speed !== 1 ? "text-gold-ink" : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Gauge className="h-4 w-4 shrink-0" strokeWidth={1.6} />
@@ -396,14 +451,12 @@ function PlayerPage() {
                 type="button"
                 onClick={() => setSleepOpen(true)}
                 className={cn(
-                  "flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 text-[12.5px] font-medium tabular-nums transition active:scale-[0.97]",
-                  sleepRemaining
-                    ? "border-gold/50 bg-gold-soft/45 text-foreground"
-                    : "border-border/70 bg-card/70 text-muted-foreground hover:text-foreground"
+                  "flex min-h-[50px] items-center justify-center gap-2 whitespace-nowrap px-3 text-[12.5px] font-medium tabular-nums transition",
+                  sleepRemaining ? "text-gold-ink" : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Timer className="h-4 w-4 shrink-0" strokeWidth={1.6} />
-                <span className="truncate">
+                <span>
                   {sleepRemaining
                     ? `${digits(sleepRemaining, prefs.language)}${isAr ? " د" : "m"}`
                     : isAr
@@ -414,17 +467,19 @@ function PlayerPage() {
             </div>
           </div>
 
-          {/* Desktop / Large Tablet Side Panel */}
-          <aside className="hidden space-y-5 lg:block">
-            <div className="card-soft max-h-[420px] overflow-y-auto overscroll-contain p-5">
+          {/* Desktop Queue & Quick Add Rail */}
+          <aside className="hidden space-y-6 lg:col-span-5 lg:block lg:border-s lg:border-border/70 lg:ps-8">
+            <div className="max-h-[420px] overflow-y-auto overscroll-contain pb-2">
               <PlayerQueue />
             </div>
-            <QueuePicker />
+            <div className="border-t border-border/70 pt-5">
+              <QueuePicker />
+            </div>
           </aside>
         </div>
       </div>
 
-      {/* Mobile Vaul Bottom Sheets */}
+      {/* Mobile Bottom Sheets */}
       <BottomSheet
         open={queueOpen}
         onClose={() => setQueueOpen(false)}
@@ -459,7 +514,7 @@ function PlayerPage() {
                   setSpeedOpen(false);
                 }}
                 className={cn(
-                  "flex min-h-[52px] items-center justify-center rounded-2xl border text-[14px] font-medium tabular-nums transition active:scale-95",
+                  "flex min-h-[52px] items-center justify-center rounded-xl border text-[14px] font-medium tabular-nums transition active:scale-95",
                   active
                     ? "border-gold/60 bg-primary text-primary-foreground"
                     : "border-border/70 bg-secondary/50 text-foreground"
@@ -496,7 +551,7 @@ function PlayerPage() {
                     setSleepOpen(false);
                   }}
                   className={cn(
-                    "flex min-h-[50px] items-center justify-center rounded-2xl border text-[14px] font-medium tabular-nums transition active:scale-95",
+                    "flex min-h-[50px] items-center justify-center rounded-xl border text-[14px] font-medium tabular-nums transition active:scale-95",
                     active
                       ? "border-gold/60 bg-primary text-primary-foreground"
                       : "border-border/70 bg-secondary/50 text-foreground"
@@ -513,7 +568,7 @@ function PlayerPage() {
               player.setSleepTimer(0);
               setSleepOpen(false);
             }}
-            className="flex min-h-[48px] w-full items-center justify-center rounded-2xl border border-border/70 bg-background text-[13px] font-medium text-muted-foreground transition hover:text-foreground active:scale-[0.98]"
+            className="flex min-h-[48px] w-full items-center justify-center rounded-xl border border-border/70 bg-background text-[13px] font-medium text-muted-foreground transition hover:text-foreground active:scale-[0.98]"
           >
             {t("player.off")}
           </button>

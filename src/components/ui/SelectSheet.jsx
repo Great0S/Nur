@@ -1,18 +1,21 @@
 import { useMemo, useState } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import BottomSheet from "@/components/ui/BottomSheet";
+import { usePrefs } from "@/lib/prefs";
 import { cn } from "@/lib/utils";
 
 export default function SelectSheet({
   value,
   onChange,
   options = [],
-  placeholder = "اختر",
+  placeholder,
   title,
   searchable = false,
   className,
   ariaLabel,
 }) {
+  const { prefs } = usePrefs();
+  const resolvedPlaceholder = placeholder ?? (prefs.language === "en" ? "Select" : "اختر");
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
 
@@ -35,7 +38,7 @@ export default function SelectSheet({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={ariaLabel || title || placeholder}
+        aria-label={ariaLabel || title || resolvedPlaceholder}
         aria-haspopup="listbox"
         className={cn(
           "flex w-full items-center justify-between gap-2 rounded-xl border border-border/70 bg-background px-3 py-2.5 text-start text-[13px] transition hover:border-border",
@@ -43,12 +46,12 @@ export default function SelectSheet({
         )}
       >
         <span className={cn("min-w-0 truncate", !selected && "text-muted-foreground")}>
-          {selected?.label || placeholder}
+          {selected?.label || resolvedPlaceholder}
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
       </button>
 
-      <BottomSheet open={open} onClose={() => setOpen(false)} title={title || placeholder}>
+      <BottomSheet open={open} onClose={() => setOpen(false)} title={title || resolvedPlaceholder}>
         {searchable || options.length > 8 ? (
           <div className="mb-2 flex items-center gap-2 rounded-xl border border-border/70 bg-background px-3 py-2">
             <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.6} />

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, MoonStar } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import HomeHero from "@/components/home/HomeHero";
 import ContinueCard from "@/components/home/ContinueCard";
 import QuickActions from "@/components/home/QuickActions";
@@ -9,24 +9,30 @@ import VerseCard from "@/components/home/VerseCard";
 import VirtueCard from "@/components/home/VirtueCard";
 import ZikrStrip from "@/components/home/ZikrStrip";
 import SearchField from "@/components/search/SearchField";
-import { KhatamLattice } from "@/components/ui/IslamicPatterns";
+import { DiamondDivider, KhatamLattice } from "@/components/ui/IslamicPatterns";
 import { usePrefs } from "@/lib/prefs";
-import { useAuth } from "@/lib/AuthContext";
 import { useAsync } from "@/lib/useAsync";
 import { cachedRead } from "@/lib/offlineCache";
 import { getPrayerTimes, getVerse } from "@/lib/server-fns";
 import { PRAYER_ORDER, formatHijri, localDateStamp, nextPrayerFrom, resolveTimings } from "@/lib/prayer";
 import { VERSE_REFS, VIRTUES, dayIndex } from "@/lib/daily";
-import { getLocalProgress, loadRemoteProgress, newerProgress } from "@/lib/progress";
+import { getLocalProgress } from "@/lib/progress";
 import { collectionLabel, sectionLabel } from "@/lib/hadith";
 
 export const Route = createFileRoute("/_site/")({
+  loader: () => {
+    const now = new Date();
+    return {
+      verseRef: VERSE_REFS[dayIndex(VERSE_REFS.length, now)],
+      virtue: VIRTUES[dayIndex(VIRTUES.length, now)],
+    };
+  },
   head: () => ({
     meta: [
-      { title: "سكينة — القرآن والصلاة والحديث" },
+      { title: "Sakina by Nurway — Quran, Prayer & Hadith" },
       {
         name: "description",
-        content: "رفيق هادئ لقراءة القرآن الكريم ومواقيت الصلاة والحديث النبوي والتسبيح.",
+        content: "Calm companion for the 604-page Madinah Mushaf, prayer times, authentic hadith, and daily remembrance.",
       },
     ],
   }),
@@ -42,8 +48,9 @@ const START = {
 };
 
 function HomePage() {
+  const { verseRef, virtue } = Route.useLoaderData();
   const { prefs, t } = usePrefs();
-  const { isAuthenticated } = useAuth();
+  const isAr = prefs.language !== "en";
   const [now, setNow] = useState(null);
   const [dateLine, setDateLine] = useState("");
   const coords = prefs.coords;
@@ -56,7 +63,7 @@ function HomePage() {
 
   useEffect(() => {
     if (!now) return;
-    const locale = prefs.language === "ar" ? "ar-SA" : "en-US";
+    const locale = isAr ? "ar-SA" : "en-US";
     const gregorian = now.toLocaleDateString(locale, {
       weekday: "long",
       day: "numeric",
@@ -64,7 +71,7 @@ function HomePage() {
     });
     const hijri = formatHijri(now, prefs.language);
     setDateLine(hijri ? `${gregorian} · ${hijri}` : gregorian);
-  }, [now, prefs.language]);
+  }, [now, prefs.language, isAr]);
 
   const { data: prayer } = useAsync(
     () =>
@@ -85,7 +92,6 @@ function HomePage() {
     [coords?.latitude, coords?.longitude, prefs.prayerMethod]
   );
 
-  const verseRef = VERSE_REFS[dayIndex(VERSE_REFS.length)];
   const { data: verse, loading: verseLoading, error: verseError } = useAsync(
     () =>
       cachedRead(`verse.${verseRef}.${prefs.translation}`, () =>
@@ -94,27 +100,13 @@ function HomePage() {
     [verseRef, prefs.translation]
   );
 
-  const virtue = VIRTUES[dayIndex(VIRTUES.length)];
-
   const [progress, setProgress] = useState(null);
   const [hadithProgress, setHadithProgress] = useState(null);
 
   useEffect(() => {
-    const localQuran = getLocalProgress("quran");
-    const localHadith = getLocalProgress("hadith");
-    setProgress(localQuran);
-    setHadithProgress(localHadith);
-    if (!isAuthenticated) return undefined;
-    let alive = true;
-    loadRemoteProgress(true).then((remote) => {
-      if (!alive || !remote) return;
-      setProgress((current) => newerProgress(current ?? localQuran, remote.quran));
-      setHadithProgress((current) => newerProgress(current ?? localHadith, remote.hadith));
-    });
-    return () => {
-      alive = false;
-    };
-  }, [isAuthenticated]);
+    setProgress(getLocalProgress("quran"));
+    setHadithProgress(getLocalProgress("hadith"));
+  }, []);
 
   const timings = useMemo(() => resolveTimings(prayer?.timings, prefs), [prayer, prefs]);
 
@@ -130,8 +122,6 @@ function HomePage() {
     () => (timings && now ? nextPrayerFrom(timings, now, prayer?.timezone) : null),
     [timings, now, prayer?.timezone]
   );
-
-  const countdown = next?.countdown || "";
 
   const arcProgress = useMemo(() => {
     if (!timings || !now || !next?.name) return 0.5;
@@ -163,38 +153,42 @@ function HomePage() {
 
   return (
     <div className="min-h-screen">
-      {/* BAND 1 — Dawn Sanctuary (Islamic Khatam lattice + Prayer Hero + Continue Reading) */}
-      <section className="home-band-1 relative overflow-hidden">
-        <KhatamLattice className="absolute inset-0 text-gold opacity-[0.14] [mask-image:linear-gradient(180deg,black_0%,black_55%,transparent_100%)]" />
-        <div className="relative z-10 mx-auto w-full max-w-5xl px-4 pb-10 pt-2 sm:px-6 lg:px-12">
-          <div className="mb-3 flex justify-end pt-2 sm:hidden">
-            <SearchField className="w-full" />
-          </div>
-          <div className="hidden justify-end pt-2 sm:flex">
-            <SearchField className="w-[280px] lg:w-[320px]" />
+      {/* BAND 1 — Dawn Sanctuary (12-column desktop split: Prayer Sanctuary 7 / Reading & Actions 5) */}
+      <section className="home-band-1 relative overflow-hidden border-b border-border/60">
+        <KhatamLattice className="absolute inset-0 text-gold opacity-[0.11] [mask-image:linear-gradient(180deg,black_0%,black_45%,transparent_100%)]" />
+        <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-12 pt-4 sm:px-6 lg:px-10 lg:pb-16 lg:pt-8">
+          <div className="mb-6 flex items-center justify-between gap-4">
+            <p className="hidden text-[12px] text-muted-foreground sm:block">
+              {isAr ? "سكينة من Nurway" : "Sakina by Nurway"}
+            </p>
+            <SearchField className="w-full sm:w-[300px] lg:w-[340px]" />
           </div>
 
-          <HomeHero
-            dateLine={dateLine}
-            located={showPrayerCard}
-            next={next}
-            countdown={countdown}
-            times={times}
-            location={prefs.useCustomTimes ? t("prayer.custom") : coords?.label}
-            arcProgress={arcProgress}
-          />
+          <div className="grid items-start gap-8 lg:grid-cols-12 lg:gap-10">
+            <div className="lg:col-span-7">
+              <HomeHero
+                dateLine={dateLine}
+                located={showPrayerCard}
+                next={next}
+                countdown={next?.countdown || ""}
+                times={times}
+                location={prefs.useCustomTimes ? t("prayer.custom") : coords?.label}
+                arcProgress={arcProgress}
+              />
+            </div>
 
-          <div className="space-y-4">
-            <ContinueCard {...continueReading} />
-            <OfflineBanner />
+            <div className="space-y-6 lg:col-span-5 lg:pt-4">
+              <ContinueCard {...continueReading} />
+              <QuickActions />
+              <OfflineBanner />
+            </div>
           </div>
         </div>
       </section>
 
-      {/* BAND 2 — Quiet Mushaf (Verse of the Day + Quick Actions) */}
-      <section className="home-band-2 relative overflow-hidden">
-        <KhatamLattice className="absolute inset-0 text-primary opacity-[0.06] [mask-image:linear-gradient(180deg,transparent_0%,black_30%,black_75%,transparent_100%)]" />
-        <div className="relative z-10 mx-auto w-full max-w-5xl space-y-8 px-4 py-12 sm:px-6 lg:px-12">
+      {/* BAND 2 — Quiet Mushaf (Featured Verse of the Day Folio) */}
+      <section className="home-band-2 relative overflow-hidden border-b border-border/60">
+        <div className="mx-auto w-full max-w-5xl px-4 py-14 sm:px-6 lg:px-10 lg:py-20">
           {verse ? (
             <VerseCard
               arabic={verse.text}
@@ -202,72 +196,72 @@ function HomePage() {
               surahId={verse.surahId}
               surahName={verse.surahName}
               ayahNumber={verse.ayah}
-              reference={
-                prefs.language === "ar" ? verse.arabicReference || verse.reference : verse.reference
-              }
+              reference={isAr ? verse.arabicReference || verse.reference : verse.reference}
             />
           ) : verseError ? null : (
-            <div className="surface-tile px-6 py-12 text-center">
+            <div className="folio-plate rounded-[22px] px-6 py-14 text-center">
               <div className="mx-auto h-3 w-32 shimmer rounded-full" />
               <div className="mx-auto mt-8 h-7 w-4/5 shimmer rounded-full" />
               <div className="mx-auto mt-3 h-7 w-3/5 shimmer rounded-full" />
-              <p className="mt-6 text-[12px] font-medium text-muted-foreground">
+              <p className="mt-6 text-[12.5px] font-medium text-muted-foreground">
                 {verseLoading ? t("common.loading") : t("home.verseOfDay")}
               </p>
             </div>
           )}
-
-          <QuickActions />
         </div>
       </section>
 
-      {/* BAND 3 — Evening Sanctuary (Daily Virtue + Zikr Strip + Hadith Continuation) */}
-      <section className="home-band-3 relative overflow-hidden pb-36 pt-8 lg:pb-24">
-        <KhatamLattice className="absolute inset-0 text-gold opacity-[0.09] [mask-image:linear-gradient(180deg,transparent_0%,black_45%,black_100%)]" />
-        <div className="relative z-10 mx-auto w-full max-w-5xl space-y-6 px-4 sm:px-6 lg:px-12">
-          <div className="grid gap-4 lg:grid-cols-2">
-            <VirtueCard {...virtue} />
-            <ZikrStrip />
+      {/* BAND 3 — Evening Sanctuary (7/5 Editorial Virtue + Remembrance Ledger + Hadith Entry) */}
+      <section className="home-band-3 pb-32 pt-12 lg:pb-20 lg:pt-16">
+        <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-10">
+          <div className="grid items-stretch gap-8 lg:grid-cols-12 lg:gap-12">
+            <div className="flex flex-col justify-between gap-6 lg:col-span-7">
+              <VirtueCard {...virtue} />
+
+              <Link
+                to={hadithProgress ? "/hadith/$collection/$section" : "/hadith"}
+                params={
+                  hadithProgress
+                    ? {
+                        collection: hadithProgress.collection,
+                        section: String(hadithProgress.section),
+                      }
+                    : undefined
+                }
+                className="ledger-row group flex items-center justify-between gap-4 border-b border-border/80 py-5"
+              >
+                <div className="min-w-0">
+                  <p className="text-[12px] font-medium text-gold-ink">
+                    {hadithProgress ? t("home.continueHadith") : t("hadith.title")}
+                  </p>
+                  <p className="mt-1 truncate font-display text-[20px] font-normal text-foreground">
+                    {hadithProgress
+                      ? `${sectionLabel(
+                          hadithProgress.collection,
+                          hadithProgress.section,
+                          hadithProgress.section_name,
+                          prefs.language
+                        )} · ${collectionLabel(
+                          hadithProgress.collection,
+                          hadithProgress.collection_name,
+                          prefs.language
+                        )}`
+                      : t("hadith.subtitle")}
+                  </p>
+                </div>
+                <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground transition ltr:rotate-180 rtl:group-hover:-translate-x-0.5 ltr:group-hover:translate-x-0.5 group-hover:text-foreground" />
+              </Link>
+            </div>
+
+            <div className="lg:col-span-5">
+              <ZikrStrip />
+            </div>
           </div>
 
-          <Link
-            to={hadithProgress ? "/hadith/$collection/$section" : "/hadith"}
-            params={
-              hadithProgress
-                ? {
-                    collection: hadithProgress.collection,
-                    section: String(hadithProgress.section),
-                  }
-                : undefined
-            }
-            className="surface-tile group flex items-center justify-between gap-4 p-5 transition hover:border-gold/55 active:scale-[0.99]"
-          >
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium text-gold-ink">
-                {hadithProgress ? t("home.continueHadith") : t("hadith.title")}
-              </p>
-              <p className="mt-1 truncate text-[15px] font-medium text-foreground">
-                {hadithProgress
-                  ? `${sectionLabel(
-                      hadithProgress.collection,
-                      hadithProgress.section,
-                      hadithProgress.section_name,
-                      prefs.language
-                    )} · ${collectionLabel(
-                      hadithProgress.collection,
-                      hadithProgress.collection_name,
-                      prefs.language
-                    )}`
-                  : t("hadith.subtitle")}
-              </p>
-            </div>
-            <ArrowLeft className="h-4 w-4 shrink-0 text-muted-foreground transition ltr:rotate-180 rtl:group-hover:-translate-x-0.5 ltr:group-hover:translate-x-0.5 group-hover:text-foreground" />
-          </Link>
-
-          <div className="flex flex-col items-center gap-3 pt-10">
-            <MoonStar className="h-5 w-5 text-gold-ink" strokeWidth={1.5} />
-            <p className="text-center font-display text-[22px] font-light leading-relaxed text-foreground">
-              {prefs.language === "ar" ? "اقرأ بتأنٍّ. واذكر كثيرًا." : "Read slowly. Remember often."}
+          <div className="flex flex-col items-center gap-4 pt-14 text-center">
+            <DiamondDivider className="w-40" />
+            <p className="font-display text-[22px] font-normal text-foreground">
+              {isAr ? "اقرأ بتأنٍّ. واذكر كثيرًا." : "Read slowly. Remember often."}
             </p>
           </div>
         </div>

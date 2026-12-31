@@ -1,81 +1,46 @@
-// Recitation kept on the device: an IndexedDB blob store plus a manifest of what
-// was downloaded, so a surah plays with no network at all.
-const DB_NAME = "sakina.audio";
-const DB_VERSION = 1;
-const AUDIO_STORE = "audio";
-const MANIFEST_STORE = "downloads";
+// Recitation kept on the device: shared IndexedDB v2 blob store plus a manifest of what
+// was downloaded, so a surah plays with no network at all. When running inside a native
+// shell (Capacitor), window.SakinaNative.resolveAudioPath can override with a native file URL.
+import {
+  AUDIO_STORE,
+  MANIFEST_STORE,
+  openSakinaDb,
+  runIdb as run,
+} from "@/lib/idb";
+import { resolveReciter } from "@/lib/reciters";
 
-let dbPromise = null;
-
-function openDb() {
-  if (typeof window === "undefined" || !window.indexedDB) {
-    return Promise.reject(new Error("Offline storage is not available on this device."));
-  }
-  if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
-      const request = window.indexedDB.open(DB_NAME, DB_VERSION);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains(AUDIO_STORE)) db.createObjectStore(AUDIO_STORE);
-        if (!db.objectStoreNames.contains(MANIFEST_STORE)) {
-          db.createObjectStore(MANIFEST_STORE, { keyPath: "key" });
-        }
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        db.onclose = () => {
-          dbPromise = null;
-        };
-        db.onversionchange = () => {
-          db.close();
-          dbPromise = null;
-        };
-        resolve(db);
-      };
-      request.onerror = () => {
-        // Do not cache the failure forever: a later attempt may succeed.
-        dbPromise = null;
-        reject(request.error || new Error("Offline storage could not be opened."));
-      };
-      request.onblocked = () => {
-        dbPromise = null;
-        reject(new Error("Offline storage is busy in another tab."));
-      };
-    });
-  }
-  return dbPromise;
-}
-
-function run(storeName, mode, action) {
-  return openDb().then(
-    (db) =>
-      new Promise((resolve, reject) => {
-        let transaction;
-        try {
-          transaction = db.transaction(storeName, mode);
-        } catch (error) {
-          reject(error);
-          return;
-        }
-        const request = action(transaction.objectStore(storeName));
-        transaction.oncomplete = () => resolve(request ? request.result : null);
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error);
-      })
-  );
-}
+const openDb = openSakinaDb;
 
 export const downloadKey = (reciter, surahId) => `${reciter}:${surahId}`;
 
+const SEVEN_DAYS_MS = 7 * 86400_000;
+
+function isExpired(meta) {
+  return Boolean(meta?.expiresAt && Date.now() >= Number(meta.expiresAt));
+}
+
 export async function listDownloads() {
   const rows = await run(MANIFEST_STORE, "readonly", (store) => store.getAll()).catch(() => []);
-  return (rows || []).sort((a, b) => b.savedAt - a.savedAt);
+  const nowRows = [];
+  for (const row of rows || []) {
+    if (isExpired(row)) {
+      removeDownload(row).catch(() => {});
+    } else {
+      nowRows.push(row);
+    }
+  }
+  return nowRows.sort((a, b) => b.savedAt - a.savedAt);
 }
 
 export async function getDownload(reciter, surahId) {
-  return run(MANIFEST_STORE, "readonly", (store) => store.get(downloadKey(reciter, surahId))).catch(
-    () => null
-  );
+  const meta = await run(MANIFEST_STORE, "readonly", (store) =>
+    store.get(downloadKey(reciter, surahId))
+  ).catch(() => null);
+  if (meta && isExpired(meta)) {
+    removeDownload(meta).catch(() => {});
+    return null;
+  }
+  return meta;
 }
 
 async function hasAudio(url) {
@@ -133,6 +98,17 @@ export async function resolvePlayableUrl(url) {
   if (pendingLookups.has(url)) return pendingLookups.get(url);
   const lookup = (async () => {
     try {
+      const nativeResolver = window.SakinaNative?.resolveAudioPath;
+      if (typeof nativeResolver === "function") {
+        const nativeUrl = await withTimeout(
+          Promise.resolve(nativeResolver(url)).catch(() => null),
+          LOOKUP_TIMEOUT
+        );
+        if (nativeUrl) {
+          rememberPlayableUrl(url, nativeUrl);
+          return nativeUrl;
+        }
+      }
       const blob = await withTimeout(
         run(AUDIO_STORE, "readonly", (store) => store.get(url)).catch(() => null),
         LOOKUP_TIMEOUT
@@ -158,6 +134,12 @@ function forgetPlayableUrl(url) {
 }
 
 export async function downloadSurah({ reciter, surahId, title, urls, onProgress, signal }) {
+  const entry = resolveReciter(reciter);
+  if (entry && entry.offlineEligible === false) {
+    throw new Error("Offline storage is unavailable for this streaming-only provider.");
+  }
+  const policy = entry?.offlinePolicy || "app-private";
+  const attribution = entry?.attribution || "Quran Foundation · EveryAyah";
   const key = downloadKey(reciter, surahId);
   const saved = [];
   const fetchedThisRun = [];
@@ -231,6 +213,7 @@ export async function downloadSurah({ reciter, surahId, title, urls, onProgress,
   }
 
   const previous = await getDownload(reciter, surahId);
+  const now = Date.now();
   const meta = {
     key,
     reciter,
@@ -239,7 +222,10 @@ export async function downloadSurah({ reciter, surahId, title, urls, onProgress,
     urls: saved,
     count: saved.length,
     bytes: bytes || previous?.bytes || 0,
-    savedAt: Date.now(),
+    savedAt: now,
+    policy,
+    attribution,
+    expiresAt: policy === "7d-ttl" ? now + SEVEN_DAYS_MS : null,
   };
   await run(MANIFEST_STORE, "readwrite", (store) => store.put(meta));
   return meta;

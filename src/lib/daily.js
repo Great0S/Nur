@@ -87,10 +87,9 @@ export const VIRTUES = [
   },
 ];
 
-export function dayIndex(length) {
-  const now = new Date();
+export function dayIndex(length, date = new Date()) {
   const stamp = Math.floor(
-    Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 86400000
   );
   return stamp % length;
 }

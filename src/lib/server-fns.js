@@ -4,6 +4,9 @@ import { z } from "zod";
 const QURAN_API = "https://api.alquran.cloud/v1";
 const HADITH_API = "https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1";
 const PRAYER_API = "https://api.aladhan.com/v1";
+const MP3QURAN_API = "https://api.mp3quran.net/v4";
+const QF_OAUTH_URL = "https://oauth2.quran.foundation/oauth2/token";
+const QF_API = "https://apis.quran.foundation/content/api/v4";
 
 const COLLECTION_ORDER = [
   "bukhari",
@@ -40,6 +43,16 @@ const AYAH_REFERENCE = z
   .min(1)
   .max(12)
   .regex(/^\d{1,4}(?::\d{1,3})?$/, "Invalid ayah reference");
+const MP3Q_CODE = z
+  .string()
+  .min(2)
+  .max(80)
+  .regex(/^[a-z0-9-]+$/, "Invalid MP3Quran reciter code");
+const MP3Q_SLUG = z
+  .string()
+  .min(2)
+  .max(16)
+  .regex(/^r\d+$/, "Invalid MP3Quran recitation slug");
 const PRAYER_DATE = z
   .string()
   .regex(/^\d{2}-\d{2}-\d{4}$/, "Date must be DD-MM-YYYY")
@@ -510,3 +523,178 @@ export const warmHadithIndex = createServerFn({ method: "GET" }).handler(async (
     return { ready: false, count: 0 };
   }
 });
+
+let qfTokenCache = null;
+
+async function getQfAccessToken() {
+  const clientId = process.env.QURAN_FOUNDATION_CLIENT_ID?.trim();
+  const clientSecret = process.env.QURAN_FOUNDATION_CLIENT_SECRET?.trim();
+  if (!clientId || !clientSecret) return null;
+  if (qfTokenCache && qfTokenCache.expiresAt > Date.now() + 60_000) {
+    return { token: qfTokenCache.token, clientId };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+    const response = await fetch(QF_OAUTH_URL, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        Authorization: `Basic ${credentials}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+      },
+      body: "grant_type=client_credentials&scope=content",
+    });
+    if (!response.ok) return null;
+    const json = await response.json();
+    if (!json?.access_token) return null;
+    const expiresInMs = Math.max(60, Number(json.expires_in) || 3600) * 1000;
+    qfTokenCache = { token: json.access_token, expiresAt: Date.now() + expiresInMs };
+    return { token: qfTokenCache.token, clientId };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getQfJson(path) {
+  const auth = await getQfAccessToken();
+  if (!auth) return { configured: false, data: null };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`${QF_API}${path}`, {
+      signal: controller.signal,
+      headers: {
+        Accept: "application/json",
+        "x-auth-token": auth.token,
+        "x-client-id": auth.clientId,
+      },
+    });
+    if (!response.ok) {
+      const error = new Error(`Quran Foundation responded ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
+    return { configured: true, data: await response.json() };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const getAudioProviderStatus = createServerFn({ method: "GET" }).handler(async () => ({
+  quranFoundationConfigured: Boolean(
+    process.env.QURAN_FOUNDATION_CLIENT_ID?.trim() &&
+      process.env.QURAN_FOUNDATION_CLIENT_SECRET?.trim()
+  ),
+}));
+
+export const listMp3QuranRecitations = createServerFn({ method: "GET" })
+  .validator(
+    z.object({
+      locale: z.enum(["ar", "en"]).optional(),
+      q: z.string().trim().max(60).optional(),
+      riwayah: z.string().trim().max(40).optional(),
+      limit: z.number().int().min(1).max(300).optional(),
+    })
+  )
+  .handler(async ({ data }) => {
+    const locale = data.locale === "en" ? "en" : "ar";
+    const allItems = await cached(
+      `mp3quran:recitations:${locale}`,
+      async () => {
+        const rows = [];
+        let nextPath = `/v4/recitations?locale=${locale}&limit=100`;
+        for (let pageIdx = 0; pageIdx < 5 && nextPath; pageIdx += 1) {
+          if (!nextPath.startsWith("/v4/recitations")) break;
+          const page = await getJson(`https://api.mp3quran.net${nextPath}`);
+          if (Array.isArray(page?.data)) rows.push(...page.data);
+          nextPath = typeof page?.links?.next === "string" ? page.links.next : "";
+        }
+        return rows;
+      },
+      6 * 3600_000
+    );
+
+    const query = normalizeText(data.q || "");
+    const riwayahFilter = (data.riwayah || "").trim().toLowerCase();
+    const filtered = allItems.filter((item) => {
+      if (riwayahFilter) {
+        const codes = (item.riwayahs || []).map((r) => String(r.code || "").toLowerCase());
+        if (!codes.some((c) => c.includes(riwayahFilter))) return false;
+      }
+      if (query) {
+        const hay = normalizeText(
+          `${item.reciter?.name || ""} ${item.code || ""} ${(item.riwayahs || []).map((r) => r.name).join(" ")}`
+        );
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+
+    const limit = data.limit ?? 150;
+    return {
+      total: allItems.length,
+      count: filtered.length,
+      items: filtered.slice(0, limit),
+    };
+  });
+
+export const getMp3QuranSurahAudio = createServerFn({ method: "GET" })
+  .validator(
+    z.object({
+      reciterCode: MP3Q_CODE,
+      recitationSlug: MP3Q_SLUG,
+      surahId: z.number().int().min(1).max(114),
+      includeTimings: z.boolean().optional(),
+    })
+  )
+  .handler(async ({ data }) => {
+    const base = `${MP3QURAN_API}/recitations/${encodeURIComponent(data.reciterCode)}/${encodeURIComponent(data.recitationSlug)}/surahs/${data.surahId}`;
+    const wantTimings = data.includeTimings !== false;
+    const [surahRes, ayahTimingsRes, wordTimingsRes] = await Promise.all([
+      getJson(base),
+      wantTimings ? getJson(`${base}/ayah-timings`).catch(() => null) : Promise.resolve(null),
+      wantTimings ? getJson(`${base}/word-timings`).catch(() => null) : Promise.resolve(null),
+    ]);
+    const info = surahRes?.data || {};
+    const file = info.files?.mp3_64kbps || info.files?.original || null;
+    if (!file?.url) throw new Error("MP3Quran surah audio unavailable");
+    return {
+      surah: info.surah || data.surahId,
+      durationMs: Number(info.duration_ms) || 0,
+      audioUrl: file.url,
+      bitrateKbps: Number(file.bitrate_kbps) || 64,
+      rawAyahTimings: ayahTimingsRes || null,
+      rawWordTimings: wordTimingsRes || null,
+    };
+  });
+
+export const listQfRecitations = createServerFn({ method: "GET" })
+  .validator(z.object({ language: LANGUAGE_ID.optional() }))
+  .handler(async ({ data }) => {
+    const lang = data.language || "en";
+    const result = await getQfJson(`/resources/recitations?language=${encodeURIComponent(lang)}`);
+    if (!result.configured) return { configured: false, recitations: [] };
+    return { configured: true, recitations: result.data?.recitations || [] };
+  });
+
+export const getQfChapterAudio = createServerFn({ method: "GET" })
+  .validator(
+    z.object({
+      reciterId: z.number().int().min(1).max(10000),
+      surahId: z.number().int().min(1).max(114),
+      segments: z.boolean().optional(),
+    })
+  )
+  .handler(async ({ data }) => {
+    const withSegs = data.segments !== false;
+    const result = await getQfJson(
+      `/chapter_recitations/${data.reciterId}/${data.surahId}?segments=${withSegs}`
+    );
+    if (!result.configured) return { configured: false, audioFile: null };
+    return { configured: true, audioFile: result.data?.audio_file || null };
+  });

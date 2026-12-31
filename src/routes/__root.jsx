@@ -13,20 +13,26 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: "Sakina — Quran, Prayer & Hadith" },
+      { title: "Sakina by Nurway — Quran, Prayer & Hadith" },
       {
         name: "description",
         content:
-          "Sakina is a calm, distraction-free companion for the Quran, prayer times and authentic hadith.",
+          "Sakina by Nurway is a calm, ad-free, AI-free companion for the 604-page Madinah Mushaf, prayer times, and authentic hadith.",
       },
-      { name: "theme-color", content: "#faf8f5" },
+      { property: "og:title", content: "Sakina by Nurway — Quran, Prayer & Hadith" },
+      {
+        property: "og:description",
+        content:
+          "Calm, distraction-free companion for the Quran, prayer times, and authentic hadith. Privacy-first local storage.",
+      },
+      { name: "theme-color", content: "#f4f0e7" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Amiri:wght@400;700&family=Amiri+Quran&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Amiri+Quran&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Lora:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap",
       },
       { rel: "stylesheet", href: appCss },
     ],
@@ -52,7 +58,7 @@ function RootComponent() {
   );
 }
 
-const PREPAINT_SCRIPT = `(function(){try{var d=document.documentElement;var t=localStorage.getItem("sakina.theme");if(!t&&matchMedia("(prefers-color-scheme: dark)").matches)t="dark";if(t==="dark"||t==="amoled"||t==="light"){d.setAttribute("data-theme",t);d.classList.toggle("dark",t!=="light");d.style.colorScheme=t==="light"?"light":"dark";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="amoled"?"#000000":t==="dark"?"#0e1514":"#faf8f5");}var p=JSON.parse(localStorage.getItem("sakina.prefs")||"{}");var l=p.language==="en"?"en":"ar";d.lang=l;d.dir=l==="ar"?"rtl":"ltr";}catch(e){}})();`;
+const PREPAINT_SCRIPT = `(function(){try{var d=document.documentElement;var t=localStorage.getItem("sakina.theme");if(!t&&matchMedia("(prefers-color-scheme: dark)").matches)t="dark";if(t==="dark"||t==="amoled"||t==="light"){d.setAttribute("data-theme",t);d.classList.toggle("dark",t!=="light");d.style.colorScheme=t==="light"?"light":"dark";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",t==="amoled"?"#000000":t==="dark"?"#0e1514":"#f4f0e7");}var p=JSON.parse(localStorage.getItem("sakina.prefs")||"{}");var l=p.language==="en"?"en":"ar";d.lang=l;d.dir=l==="ar"?"rtl":"ltr";}catch(e){}})();`;
 
 function RootDocument({ children }) {
   return (

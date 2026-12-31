@@ -1,63 +1,40 @@
-import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useMemo } from "react";
-import { account } from "@/lib/account";
-import { currentUrl } from "@/lib/authReturnTo";
+import { createContext, useContext, useEffect, useMemo } from "react";
+import { ensureLocalMigration } from "@/lib/account";
 
-/**
- * The visitor, resolved once per page load and cached in the router's QueryClient:
- * the login gate (src/components/auth/AuthGate.jsx) reads it with
- * `context.queryClient.ensureQueryData(authQuery)`, components with `useAuth()`.
- * Resolves to `{ user, error }`: an anonymous visitor (no token, or a 401/403) is `{ user: null, error: null }`.
- * Anything else, an outage (429, 503) or a request that never got an answer, rejects instead,
- * so it is never cached as "signed out" and the next read asks again.
- */
-export const authQuery = queryOptions({
-  queryKey: ["auth", "me"],
-  queryFn: async () => {
-    // No token means no session; /me could only answer 401.
-    if (!account.auth.hasToken()) return { user: null, error: null };
-    try {
-      return { user: await account.auth.me(), error: null };
-    } catch (err) {
-      if (err?.data?.extra_data?.reason === "user_not_registered") {
-        return { user: null, error: { type: "user_not_registered", message: "Not registered" } };
-      }
-      if (err?.status === 401 || err?.status === 403) return { user: null, error: null };
-      throw err;
-    }
-  },
-  staleTime: Infinity,
-  retry: false,
-});
+const LOCAL_USER = {
+  id: "local-device",
+  email: "",
+  full_name: "Local Reader",
+  role: "user",
+  isLocal: true,
+};
 
 const AuthContext = createContext(null);
 
 /**
- * Client-side session state. The server renders every page anonymously and the
- * query only runs in the browser after hydration, so the first client render
- * matches the server markup. Gate user-specific UI on `isLoadingAuth`.
+ * Instant device-local context: Sakina by Nurway v1 has no required accounts
+ * or login gate. All saved bookmarks, notes, reading progress, and tasbeeh logs
+ * persist directly on this device in IndexedDB with JSON export/import backup.
  */
 export function AuthProvider({ children }) {
-  const queryClient = useQueryClient();
-  const { data, error, isPending } = useQuery(authQuery);
+  useEffect(() => {
+    ensureLocalMigration().catch(() => {});
+  }, []);
 
   const value = useMemo(
     () => ({
-      user: data?.user ?? null,
-      isAuthenticated: !!data?.user,
-      isLoadingAuth: isPending,
-      authError: data?.error ?? (error ? { type: "unknown", message: error.message ?? "Failed to load session" } : null),
-      refresh: () => queryClient.fetchQuery({ ...authQuery, staleTime: 0 }),
-      logout: () => {
-        queryClient.setQueryData(authQuery.queryKey, { user: null, error: null });
-        account.auth.logout(window.location.origin);
+      user: LOCAL_USER,
+      isAuthenticated: true,
+      isLocalOnly: true,
+      isLoadingAuth: false,
+      authError: null,
+      refresh: async () => ({ user: LOCAL_USER, error: null }),
+      logout: () => {},
+      navigateToLogin: () => {
+        if (typeof window !== "undefined") window.location.assign("/profile");
       },
-      // Full-page sign-in: /login with the current page as the way back. A hard
-      // navigation on purpose — on an app served behind the platform login the
-      // platform answers /login itself; an app with its own auth pages serves its /login route.
-      navigateToLogin: () => account.auth.redirectToLogin(currentUrl()),
     }),
-    [data, error, isPending, queryClient],
+    []
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

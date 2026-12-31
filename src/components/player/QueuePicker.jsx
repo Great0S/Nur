@@ -12,7 +12,7 @@ import {
   listHadithCollections,
   listSurahs,
 } from "@/lib/server-fns";
-import { surahItem } from "@/lib/quran";
+import { resolveSurahAudioItem } from "@/lib/quran";
 import { collectionLabel, sectionLabel } from "@/lib/hadith";
 import { digits } from "@/lib/format";
 import SelectSheet from "@/components/ui/SelectSheet";
@@ -89,7 +89,7 @@ export default function QueuePicker({ onDone, compact = false }) {
     const surah = await cachedRead(`surah.${targetId}.${prefs.translation}`, () =>
       getSurahReader({ data: { surahId: Number(targetId), translation: prefs.translation } })
     );
-    return surahItem(
+    return resolveSurahAudioItem(
       surah,
       prefs.playerReciter || prefs.reciter,
       prefs.downloadQuality,

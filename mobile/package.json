@@ -1,0 +1,25 @@
+{
+  "name": "sakina-mobile",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Isolated Capacitor 7 native wrapper for Sakina by Nurway (keeps src/ free of native SDK imports).",
+  "type": "module",
+  "scripts": {
+    "build:web": "npm --prefix .. run build",
+    "cap:sync": "npx cap sync",
+    "cap:open:android": "npx cap open android",
+    "cap:open:ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/haptics": "^7.0.0",
+    "@capacitor/ios": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0",
+    "@capacitor/share": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}

@@ -1,4 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { LoginPage } from "@/components/auth/LoginPage";
+import { Navigate, createFileRoute } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/login")({ ssr: false, component: LoginPage });
+function LocalRedirect() {
+  return <Navigate to="/profile" replace />;
+}
+
+export const Route = createFileRoute("/login")({ ssr: false, component: LocalRedirect });

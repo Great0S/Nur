@@ -2,141 +2,166 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Self-hosted unmodified official KFGQPC Uthmanic Script HAFS (v18)
+   Attribution: King Fahd Glorious Quran Printing Complex & calligrapher Uthman Taha. */
+@font-face {
+  font-family: "KFGQPC Uthmanic Script HAFS";
+  src: url("/fonts/hafs.18.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 @layer base {
+  /* ── WARM PAPER LIGHT (co-equal flagship theme) ────────────────────────── */
   :root {
-    --background: 40 33% 97%;
-    --foreground: 166 28% 11%;
-    --card: 40 40% 99%;
-    --card-foreground: 166 28% 11%;
-    --popover: 40 40% 99%;
-    --popover-foreground: 166 28% 11%;
-    --primary: 164 58% 16%;
-    --primary-foreground: 40 33% 97%;
-    --secondary: 42 26% 93%;
-    --secondary-foreground: 166 28% 14%;
-    --muted: 42 22% 94%;
-    --muted-foreground: 166 10% 36%;
-    --accent: 42 40% 90%;
-    --accent-foreground: 166 30% 14%;
-    --destructive: 0 62% 46%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 42 18% 88%;
-    --input: 42 18% 88%;
-    --ring: 164 40% 30%;
-    --gold: 41 52% 44%;
-    --gold-ink: 38 62% 28%;
-    --gold-soft: 42 55% 88%;
-    --gold-foreground: 166 45% 9%;
-    --scene-ink: 40 33% 97%;
-    --scene-veil: 166 40% 8%;
-    --scene-gold: 42 75% 74%;
-    --home-band-1: linear-gradient(180deg, hsl(43 50% 97%) 0%, hsl(42 43% 96%) 48%, hsl(156 24% 93%) 100%);
-    --home-band-2: linear-gradient(180deg, hsl(156 24% 93%) 0%, hsl(156 24% 93%) 5%, hsl(40 42% 97%) 48%, hsl(38 38% 94%) 100%);
-    --home-band-3: linear-gradient(180deg, hsl(38 38% 94%) 0%, hsl(38 38% 94%) 6%, hsl(160 25% 92%) 100%);
-    --mushaf-bg: linear-gradient(145deg, hsl(44 50% 98%) 0%, hsl(40 42% 95%) 52%, hsl(38 38% 92%) 100%);
-    --radius: 1.25rem;
-    --font-heading: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-    --font-body: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-    --font-display: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-    --font-quran: "Amiri Quran", "Amiri", "Times New Roman", serif;
-    --font-arabic: "Amiri", "Times New Roman", serif;
+    --background: 42 36% 93%;      /* #F4F0E7 archival warm paper */
+    --foreground: 160 20% 12%;     /* #182420 deep forest charcoal */
+    --card: 42 50% 96.5%;          /* #FBF8F1 ivory folio */
+    --card-foreground: 160 20% 12%;
+    --popover: 42 50% 97%;
+    --popover-foreground: 160 20% 12%;
+    --primary: 159 55% 24%;        /* #1B5E46 rich manuscript emerald */
+    --primary-foreground: 42 45% 96%;
+    --secondary: 40 28% 87.5%;     /* #EAE3D5 warm limestone */
+    --secondary-foreground: 160 20% 14%;
+    --muted: 41 25% 89%;
+    --muted-foreground: 147 6% 36%; /* #56615B >= 5.5:1 AA on paper */
+    --accent: 41 36% 85%;
+    --accent-foreground: 160 22% 14%;
+    --destructive: 2 58% 43%;
+    --destructive-foreground: 42 45% 96%;
+    --border: 40 26% 81%;          /* #DDD4C2 soft parchment hairline */
+    --input: 40 24% 78%;
+    --ring: 159 48% 28%;
+    --gold: 40 49% 47%;            /* #B48D3E brass gold */
+    --gold-ink: 41 64% 30%;        /* #7C5D1B >= 5.2:1 AA on paper */
+    --gold-soft: 42 52% 87%;       /* soft parchment gold wash */
+    --gold-foreground: 160 28% 10%;
+    --sanctuary-from: 159 52% 22%;
+    --sanctuary-via: 161 48% 15%;
+    --sanctuary-to: 164 46% 10%;
+    --scene-ink: 42 45% 96%;
+    --scene-veil: 164 38% 8%;
+    --scene-gold: 42 66% 72%;
+    --home-band-1: linear-gradient(180deg, hsl(42 42% 94.5%) 0%, hsl(42 36% 93%) 65%, hsl(40 30% 90.5%) 100%);
+    --home-band-2: linear-gradient(180deg, hsl(40 30% 90.5%) 0%, hsl(42 40% 94%) 45%, hsl(41 32% 91.5%) 100%);
+    --home-band-3: linear-gradient(180deg, hsl(41 32% 91.5%) 0%, hsl(42 36% 93%) 55%, hsl(156 18% 90%) 100%);
+    --mushaf-bg: linear-gradient(155deg, hsl(43 52% 97.5%) 0%, hsl(41 42% 95%) 55%, hsl(39 34% 92%) 100%);
+    --radius: 1rem;
+    --font-heading: "Plus Jakarta Sans", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
+    --font-body: "Plus Jakarta Sans", "IBM Plex Sans Arabic", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Lora", "Amiri", ui-serif, Georgia, serif;
+    --font-quran: "KFGQPC Uthmanic Script HAFS", "Amiri Quran", "Amiri", "Times New Roman", serif;
+    --font-arabic: "Amiri", "IBM Plex Sans Arabic", "Times New Roman", serif;
+    --font-ui-ar: "IBM Plex Sans Arabic", "Amiri", ui-sans-serif, system-ui, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    --chart-1: 164 58% 26%;
-    --chart-2: 41 48% 55%;
-    --chart-3: 166 20% 40%;
-    --chart-4: 42 40% 70%;
-    --chart-5: 166 30% 60%;
-    --sidebar-background: 40 33% 97%;
-    --sidebar-foreground: 166 20% 24%;
-    --sidebar-primary: 164 58% 16%;
-    --sidebar-primary-foreground: 40 33% 97%;
-    --sidebar-accent: 42 26% 93%;
-    --sidebar-accent-foreground: 166 28% 14%;
-    --sidebar-border: 42 18% 88%;
-    --sidebar-ring: 164 40% 30%;
+    --chart-1: 159 55% 24%;
+    --chart-2: 40 49% 47%;
+    --chart-3: 152 24% 40%;
+    --chart-4: 42 40% 68%;
+    --chart-5: 160 20% 55%;
+    --sidebar-background: 42 40% 95%;
+    --sidebar-foreground: 160 18% 22%;
+    --sidebar-primary: 159 55% 24%;
+    --sidebar-primary-foreground: 42 45% 96%;
+    --sidebar-accent: 40 28% 87.5%;
+    --sidebar-accent-foreground: 160 20% 14%;
+    --sidebar-border: 40 26% 81%;
+    --sidebar-ring: 159 48% 28%;
   }
 
+  /* ── DEEP MANUSCRIPT DARK (co-equal flagship theme) ────────────────────── */
   .dark,
   [data-theme="dark"] {
-    --background: 166 20% 7%;
-    --foreground: 40 20% 93%;
-    --card: 166 17% 10%;
-    --card-foreground: 40 20% 93%;
-    --popover: 166 17% 10%;
-    --popover-foreground: 40 20% 93%;
-    --primary: 158 42% 52%;
-    --primary-foreground: 166 32% 8%;
-    --secondary: 166 12% 15%;
-    --secondary-foreground: 40 20% 93%;
-    --muted: 166 12% 15%;
-    --muted-foreground: 40 8% 64%;
-    --accent: 166 12% 18%;
-    --accent-foreground: 40 20% 93%;
-    --destructive: 0 55% 48%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 166 10% 20%;
-    --input: 166 10% 20%;
-    --ring: 158 40% 45%;
-    --gold: 41 52% 62%;
-    --gold-ink: 41 64% 68%;
-    --gold-soft: 41 24% 24%;
-    --gold-foreground: 166 45% 9%;
-    --scene-ink: 40 33% 97%;
-    --scene-veil: 166 40% 6%;
-    --scene-gold: 42 75% 74%;
-    --home-band-1: linear-gradient(180deg, hsl(166 28% 7%) 0%, hsl(164 25% 10%) 100%);
-    --home-band-2: linear-gradient(180deg, hsl(164 25% 10%) 0%, hsl(160 20% 8%) 50%, hsl(35 16% 10%) 100%);
-    --home-band-3: linear-gradient(180deg, hsl(35 16% 10%) 0%, hsl(168 24% 7%) 100%);
-    --mushaf-bg: linear-gradient(145deg, hsl(36 16% 11%) 0%, hsl(32 14% 9%) 50%, hsl(34 15% 10%) 100%);
-    --sidebar-background: 166 20% 8%;
-    --sidebar-foreground: 40 15% 88%;
-    --sidebar-primary: 158 42% 52%;
-    --sidebar-primary-foreground: 166 32% 8%;
-    --sidebar-accent: 166 12% 15%;
-    --sidebar-accent-foreground: 40 20% 93%;
-    --sidebar-border: 166 10% 20%;
-    --sidebar-ring: 158 40% 45%;
+    --background: 171 21% 7%;      /* #0E1514 deep ink slate-green */
+    --foreground: 41 29% 90%;      /* #EEE9DE warm parchment ink */
+    --card: 156 18% 11%;           /* #17211D raised warm dark sage */
+    --card-foreground: 41 29% 90%;
+    --popover: 156 18% 11.5%;
+    --popover-foreground: 41 29% 90%;
+    --primary: 158 46% 29%;        /* #276B52 deep emerald action */
+    --primary-foreground: 42 35% 95%;
+    --secondary: 157 18% 14.5%;    /* #1E2B26 recessed sage */
+    --secondary-foreground: 41 29% 90%;
+    --muted: 157 16% 14%;
+    --muted-foreground: 128 5% 65%; /* #A3ABA4 >= 6.4:1 AA on dark */
+    --accent: 156 17% 17%;
+    --accent-foreground: 41 29% 92%;
+    --destructive: 2 58% 52%;
+    --destructive-foreground: 42 35% 96%;
+    --border: 144 15% 19%;         /* #29382F subtle emerald-slate rule */
+    --input: 144 15% 21%;
+    --ring: 154 34% 59%;
+    --gold: 41 48% 55%;            /* #C3A055 brass gold */
+    --gold-ink: 41 54% 66%;        /* #D6B874 >= 8.2:1 AA on dark */
+    --gold-soft: 41 26% 19%;
+    --gold-foreground: 164 38% 8%;
+    --sanctuary-from: 159 42% 16%;
+    --sanctuary-via: 162 34% 11.5%;
+    --sanctuary-to: 168 28% 8%;
+    --scene-ink: 41 29% 90%;
+    --scene-veil: 171 28% 6%;
+    --scene-gold: 41 54% 66%;
+    --home-band-1: linear-gradient(180deg, hsl(168 24% 8.5%) 0%, hsl(171 21% 7%) 100%);
+    --home-band-2: linear-gradient(180deg, hsl(171 21% 7%) 0%, hsl(160 18% 8.5%) 55%, hsl(156 16% 8%) 100%);
+    --home-band-3: linear-gradient(180deg, hsl(156 16% 8%) 0%, hsl(171 21% 7%) 100%);
+    --mushaf-bg: linear-gradient(155deg, hsl(154 17% 12%) 0%, hsl(158 18% 10%) 52%, hsl(166 19% 9%) 100%);
+    --chart-1: 154 34% 59%;        /* #76B99C soft luminous emerald */
+    --chart-2: 41 48% 55%;         /* #C3A055 brass gold */
+    --sidebar-background: 168 22% 8%;
+    --sidebar-foreground: 41 22% 86%;
+    --sidebar-primary: 154 34% 59%;
+    --sidebar-primary-foreground: 168 30% 8%;
+    --sidebar-accent: 157 18% 14.5%;
+    --sidebar-accent-foreground: 41 29% 90%;
+    --sidebar-border: 144 15% 19%;
+    --sidebar-ring: 154 34% 59%;
   }
 
+  /* ── AMOLED NIGHT ──────────────────────────────────────────────────────── */
   [data-theme="amoled"] {
-    --background: 0 0% 0%;
-    --foreground: 40 15% 92%;
-    --card: 0 0% 4%;
-    --card-foreground: 40 15% 92%;
-    --popover: 0 0% 4%;
-    --popover-foreground: 40 15% 92%;
-    --primary: 158 44% 54%;
-    --primary-foreground: 0 0% 0%;
-    --secondary: 0 0% 8%;
-    --secondary-foreground: 40 15% 92%;
-    --muted: 0 0% 8%;
-    --muted-foreground: 40 6% 60%;
-    --accent: 0 0% 11%;
-    --accent-foreground: 40 15% 92%;
-    --destructive: 0 55% 48%;
+    --background: 0 0% 0%;         /* #000000 true black */
+    --foreground: 41 24% 90%;      /* #ECE7DC warm soft white */
+    --card: 156 20% 4.5%;          /* #0A0F0D near-black folio */
+    --card-foreground: 41 24% 90%;
+    --popover: 156 20% 5%;
+    --popover-foreground: 41 24% 90%;
+    --primary: 154 34% 59%;        /* #76B99C calm luminous emerald */
+    --primary-foreground: 160 35% 6%;
+    --secondary: 150 14% 8.5%;     /* #121815 muted charcoal */
+    --secondary-foreground: 41 24% 90%;
+    --muted: 150 14% 8.5%;
+    --muted-foreground: 128 4% 62%; /* #9AA29B >= 7.5:1 AA on black */
+    --accent: 150 14% 11.5%;
+    --accent-foreground: 41 24% 92%;
+    --destructive: 2 56% 52%;
     --destructive-foreground: 0 0% 100%;
-    --border: 0 0% 14%;
-    --input: 0 0% 14%;
-    --ring: 158 40% 45%;
-    --gold: 41 52% 62%;
-    --gold-ink: 41 66% 70%;
-    --gold-soft: 41 20% 18%;
-    --gold-foreground: 166 45% 9%;
-    --scene-ink: 40 33% 97%;
+    --border: 147 13% 14%;         /* #1F2823 minimal hairline */
+    --input: 147 13% 16%;
+    --ring: 154 34% 59%;
+    --gold: 41 48% 55%;
+    --gold-ink: 41 56% 68%;
+    --gold-soft: 41 22% 14%;
+    --gold-foreground: 164 42% 7%;
+    --sanctuary-from: 158 34% 10%;
+    --sanctuary-via: 160 28% 5.5%;
+    --sanctuary-to: 0 0% 2%;
+    --scene-ink: 41 24% 90%;
     --scene-veil: 0 0% 0%;
-    --scene-gold: 42 75% 74%;
-    --home-band-1: linear-gradient(180deg, hsl(0 0% 0%) 0%, hsl(162 24% 4%) 100%);
-    --home-band-2: linear-gradient(180deg, hsl(162 24% 4%) 0%, hsl(0 0% 2%) 55%, hsl(36 18% 4%) 100%);
-    --home-band-3: linear-gradient(180deg, hsl(36 18% 4%) 0%, hsl(0 0% 0%) 100%);
-    --mushaf-bg: linear-gradient(145deg, hsl(34 16% 5%) 0%, hsl(0 0% 3%) 50%, hsl(32 14% 4%) 100%);
+    --scene-gold: 41 56% 68%;
+    --home-band-1: linear-gradient(180deg, hsl(0 0% 0%) 0%, hsl(156 22% 3%) 100%);
+    --home-band-2: linear-gradient(180deg, hsl(156 22% 3%) 0%, hsl(0 0% 1%) 55%, hsl(40 16% 3%) 100%);
+    --home-band-3: linear-gradient(180deg, hsl(40 16% 3%) 0%, hsl(0 0% 0%) 100%);
+    --mushaf-bg: linear-gradient(155deg, hsl(156 18% 5.5%) 0%, hsl(0 0% 3%) 55%, hsl(40 14% 4%) 100%);
     --sidebar-background: 0 0% 0%;
-    --sidebar-foreground: 40 15% 88%;
-    --sidebar-primary: 158 44% 54%;
+    --sidebar-foreground: 41 18% 86%;
+    --sidebar-primary: 154 34% 59%;
     --sidebar-primary-foreground: 0 0% 0%;
-    --sidebar-accent: 0 0% 8%;
-    --sidebar-accent-foreground: 40 15% 92%;
-    --sidebar-border: 0 0% 14%;
-    --sidebar-ring: 158 40% 45%;
+    --sidebar-accent: 150 14% 8.5%;
+    --sidebar-accent-foreground: 41 24% 90%;
+    --sidebar-border: 147 13% 14%;
+    --sidebar-ring: 154 34% 59%;
   }
 }
 
@@ -158,13 +183,22 @@
 
   body {
     @apply bg-background font-body text-foreground antialiased;
+    font-size: 15px;
+    line-height: 1.55;
     text-rendering: optimizeLegibility;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
 
-  /* Reading surfaces stay selectable inside the app shell and the WebView. */
+  /* Optical compensation so light ink on dark/AMOLED manuscript surfaces never looks spindly. */
+  .dark body,
+  [data-theme="dark"] body,
+  [data-theme="amoled"] body {
+    font-weight: 420;
+  }
+
+  /* Reading surfaces stay selectable inside the app shell and WebView. */
   article,
   .font-quran,
   .font-arabic,
@@ -180,15 +214,16 @@
   h3,
   h4 {
     @apply font-display;
+    text-wrap: balance;
   }
 
   ::selection {
-    background-color: hsl(var(--gold) / 0.32);
+    background-color: hsl(var(--gold) / 0.3);
   }
 
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 9px;
+    height: 9px;
   }
 
   ::-webkit-scrollbar-track {
@@ -201,67 +236,176 @@
   }
 }
 
-/* Theme-aware sepia reading surface: warm mushaf paper in light, warm dark ink in dark/AMOLED. */
+/* Theme-aware sepia reading surface: warm aged folio in light, warm umber ink in dark/AMOLED. */
 [data-reading-bg="sepia"] {
-  --background: 38 40% 94%;
-  --card: 38 42% 96%;
-  --foreground: 30 22% 14%;
-  --muted-foreground: 30 14% 34%;
-  --border: 36 22% 84%;
+  --background: 38 40% 91%;
+  --card: 39 42% 94.5%;
+  --foreground: 28 24% 14%;
+  --muted-foreground: 28 14% 34%;
+  --border: 36 22% 80%;
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
 }
 
 .dark [data-reading-bg="sepia"],
 [data-theme="dark"] [data-reading-bg="sepia"] {
-  --background: 30 18% 10%;
-  --card: 30 16% 13%;
+  --background: 30 18% 9.5%;
+  --card: 30 16% 12.5%;
   --foreground: 38 30% 90%;
   --muted-foreground: 36 14% 66%;
   --border: 30 12% 20%;
 }
 
 [data-theme="amoled"] [data-reading-bg="sepia"] {
-  --background: 30 20% 4%;
-  --card: 30 18% 7%;
+  --background: 30 18% 3.5%;
+  --card: 30 16% 6.5%;
   --foreground: 38 28% 88%;
   --muted-foreground: 36 12% 62%;
   --border: 30 10% 16%;
 }
 
-/* Arabic has a voice of its own: the Latin stack carries no Arabic glyphs, and
-   letter-spacing breaks the joins of the script. */
+/* Three-tier Arabic typography system:
+   1. Quranic text  -> KFGQPC Uthmanic Script HAFS (self-hosted, unmodified)
+   2. Prose/Display -> Amiri
+   3. Interface UI  -> IBM Plex Sans Arabic
+   Zero letter-spacing on Arabic so cursive joins stay unbroken. */
 html[lang="ar"] {
   --font-heading: "IBM Plex Sans Arabic", "Amiri", ui-sans-serif, system-ui, sans-serif;
   --font-body: "IBM Plex Sans Arabic", "Amiri", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Amiri", "IBM Plex Sans Arabic", ui-serif, Georgia, serif;
 }
 
-html[lang="ar"] [class*="tracking-"] {
-  letter-spacing: 0;
+html[lang="ar"] [class*="tracking-"],
+[dir="rtl"],
+.font-quran,
+.font-arabic {
+  letter-spacing: 0 !important;
+}
+
+.font-quran {
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+.font-arabic {
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+.font-ui-ar {
+  font-family: var(--font-ui-ar);
 }
 
 @layer components {
   .glass {
-    background-color: hsl(var(--card) / 0.72);
-    backdrop-filter: blur(22px) saturate(160%);
-    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    background-color: hsl(var(--card) / 0.82);
+    backdrop-filter: blur(20px) saturate(150%);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
   }
 
+  /* Soft surface container (used selectively — never stacked endlessly) */
   .card-soft {
-    @apply rounded-[24px] border border-border/70 bg-card;
-    box-shadow: 0 18px 40px -34px hsl(166 40% 10% / 0.5);
+    @apply rounded-[20px] border border-border/80 bg-card;
+    box-shadow: 0 14px 36px -30px hsl(160 25% 10% / 0.35);
+  }
+
+  /* Manuscript Folio Plate: reserved for sacred passages & primary highlights */
+  .folio-plate {
+    position: relative;
+    isolation: isolate;
+    background-color: hsl(var(--card));
+    background-image:
+      linear-gradient(90deg, hsl(var(--gold) / 0.045), transparent 8%, transparent 92%, hsl(var(--gold) / 0.045)),
+      var(--mushaf-bg);
+    border: 1px solid hsl(var(--gold) / 0.38);
+    box-shadow:
+      0 22px 54px -38px hsl(var(--foreground) / 0.32),
+      inset 0 0 0 1px hsl(var(--card) / 0.7);
+  }
+
+  .folio-plate-inner {
+    position: relative;
+    border: 1px solid hsl(var(--gold) / 0.24);
+  }
+
+  /* Open Ledger List: borderless rows separated strictly by quiet hairline rules */
+  .ledger-list {
+    @apply divide-y divide-border/75;
+  }
+
+  .ledger-row {
+    @apply transition-colors duration-150 hover:bg-secondary/55;
+  }
+
+  /* Theme-adaptive deep emerald sanctuary hero (Prayer countdown & Audio stage) */
+  .emerald-sanctuary {
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(95% 80% at 92% 0%, hsl(var(--gold) / 0.22), transparent 58%),
+      radial-gradient(85% 90% at 6% 100%, hsl(var(--primary) / 0.45), transparent 65%),
+      linear-gradient(150deg, hsl(var(--sanctuary-from)) 0%, hsl(var(--sanctuary-via)) 55%, hsl(var(--sanctuary-to)) 100%);
+    border: 1px solid hsl(var(--gold) / 0.28);
+    color: hsl(42 42% 96%);
+    box-shadow: 0 24px 56px -34px hsl(160 40% 8% / 0.55);
+  }
+
+  /* Light-mode tactile folio sanctuary option when quiet brass-on-paper is desired */
+  .surface-tile {
+    @apply rounded-[20px] border border-border/80 bg-card/90 backdrop-blur-sm;
+    box-shadow: 0 12px 30px -26px hsl(160 28% 12% / 0.22);
   }
 
   .mushaf-paper {
-    background-image: var(--mushaf-bg);
+    position: relative;
+    isolation: isolate;
+    overflow: visible;
+    background-color: hsl(var(--card));
+    background-image:
+      linear-gradient(90deg, hsl(var(--gold) / 0.06), transparent 7%, transparent 93%, hsl(var(--gold) / 0.05)),
+      var(--mushaf-bg);
+    box-shadow:
+      0 26px 64px -40px hsl(var(--foreground) / 0.42),
+      inset 6px 0 12px -10px hsl(var(--foreground) / 0.3),
+      inset -1px 0 hsl(var(--card) / 0.8);
+  }
+
+  .mushaf-paper > div:first-child {
+    background-color: hsl(var(--card) / 0.24);
+    box-shadow: inset 0 0 0 3px hsl(var(--gold) / 0.075);
   }
 
   .player-cover {
     background:
-      radial-gradient(90% 75% at 100% 0%, hsl(var(--gold) / 0.42), transparent 62%),
-      radial-gradient(80% 80% at 0% 100%, hsl(var(--primary) / 0.85), transparent 70%),
-      linear-gradient(145deg, hsl(165 42% 17%), hsl(168 46% 10%) 60%, hsl(158 48% 8%));
+      radial-gradient(90% 75% at 100% 0%, hsl(var(--gold) / 0.32), transparent 60%),
+      radial-gradient(80% 80% at 0% 100%, hsl(var(--primary) / 0.72), transparent 70%),
+      linear-gradient(150deg, hsl(var(--sanctuary-from)), hsl(var(--sanctuary-via)) 58%, hsl(var(--sanctuary-to)));
+    border: 1px solid hsl(var(--gold) / 0.26);
+    box-shadow: 0 24px 56px -34px hsl(160 40% 8% / 0.58);
+  }
+
+  .player-cover > div:first-of-type {
+    z-index: 0;
+  }
+
+  .player-cover > div:first-of-type svg {
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  .player-cover > div:nth-of-type(3) {
+    z-index: 1;
+  }
+
+  .player-cover > div:nth-of-type(2) ~ div {
+    z-index: 2;
+  }
+
+  .player-cover .text-foreground {
+    color: rgba(248, 244, 236, 0.94);
+  }
+
+  .player-cover a {
+    border-color: rgba(255, 255, 255, 0.2);
+    background-color: rgba(255, 255, 255, 0.1);
+    color: #fbf8f1;
   }
 
   .mushaf-page {
@@ -271,37 +415,44 @@ html[lang="ar"] [class*="tracking-"] {
     background-image:
       linear-gradient(90deg, hsl(var(--gold) / 0.055), transparent 9%, transparent 91%, hsl(var(--gold) / 0.045)),
       var(--mushaf-bg);
-    box-shadow: 0 20px 50px -35px hsl(var(--foreground) / 0.42), inset 5px 0 9px -8px hsl(var(--foreground) / 0.28), inset -1px 0 hsl(var(--card) / 0.8);
+    box-shadow:
+      0 20px 50px -35px hsl(var(--foreground) / 0.42),
+      inset 5px 0 9px -8px hsl(var(--foreground) / 0.28),
+      inset -1px 0 hsl(var(--card) / 0.8);
   }
 
   .mushaf-page::after {
     position: absolute;
     z-index: -1;
     inset: 5px -5px -5px 5px;
-    border: 1px solid hsl(var(--gold) / 0.24);
+    border: 1px solid hsl(var(--gold) / 0.26);
     border-radius: inherit;
-    background: hsl(var(--secondary) / 0.75);
+    background: hsl(var(--secondary) / 0.72);
     content: "";
   }
 
   .page-turn-control {
-    box-shadow: 0 5px 14px -10px hsl(var(--foreground) / 0.55);
+    min-height: 44px;
+    border-color: hsl(var(--gold) / 0.34);
+    box-shadow: 0 5px 14px -10px hsl(var(--foreground) / 0.45);
   }
 
   .home-band-1 {
-    background: var(--home-band-1);
+    background-image:
+      var(--home-band-1),
+      radial-gradient(ellipse at 14% 2%, hsl(var(--gold) / 0.11), transparent 46%);
   }
 
   .home-band-2 {
-    background: var(--home-band-2);
-    margin-top: -1.5rem;
-    padding-top: 1.5rem;
+    background-image:
+      var(--home-band-2),
+      radial-gradient(ellipse at 86% 24%, hsl(var(--primary) / 0.06), transparent 48%);
   }
 
   .home-band-3 {
-    background: var(--home-band-3);
-    margin-top: -1.5rem;
-    padding-top: 1.5rem;
+    background-image:
+      var(--home-band-3),
+      radial-gradient(ellipse at 20% 80%, hsl(var(--gold) / 0.07), transparent 50%);
   }
 
   [data-motion="off"] *,
@@ -312,64 +463,8 @@ html[lang="ar"] [class*="tracking-"] {
     transition-duration: 0.01ms !important;
   }
 
-  .player-cover {
-    background:
-      radial-gradient(90% 75% at 100% 0%, hsl(var(--gold) / 0.42), transparent 62%),
-      radial-gradient(80% 80% at 0% 100%, hsl(var(--primary) / 0.85), transparent 70%),
-      linear-gradient(145deg, hsl(165 42% 17%), hsl(168 46% 10%) 60%, hsl(158 48% 8%));
-  }
-
-  .mushaf-page {
-    position: relative;
-    isolation: isolate;
-    background-color: hsl(var(--card));
-    background-image:
-      linear-gradient(90deg, hsl(var(--gold) / 0.055), transparent 9%, transparent 91%, hsl(var(--gold) / 0.045)),
-      var(--mushaf-bg);
-    box-shadow: 0 20px 50px -35px hsl(var(--foreground) / 0.42), inset 5px 0 9px -8px hsl(var(--foreground) / 0.28), inset -1px 0 hsl(var(--card) / 0.8);
-  }
-
-  .mushaf-page::after {
-    position: absolute;
-    z-index: -1;
-    inset: 5px -5px -5px 5px;
-    border: 1px solid hsl(var(--gold) / 0.24);
-    border-radius: inherit;
-    background: hsl(var(--secondary) / 0.75);
-    content: "";
-  }
-
-  .page-turn-control {
-    box-shadow: 0 5px 14px -10px hsl(var(--foreground) / 0.55);
-  }
-
-  .mushaf-paper {
-    position: relative;
-    isolation: isolate;
-    overflow: visible !important;
-    background-color: hsl(var(--card));
-    background-image:
-      linear-gradient(90deg, hsl(var(--gold) / 0.055), transparent 9%, transparent 91%, hsl(var(--gold) / 0.045)),
-      var(--mushaf-bg);
-    box-shadow: 0 20px 50px -35px hsl(var(--foreground) / 0.42), inset 5px 0 9px -8px hsl(var(--foreground) / 0.28), inset -1px 0 hsl(var(--card) / 0.8);
-  }
-
-  .surface-tile {
-    @apply rounded-[22px] border border-border/70 bg-card/85 backdrop-blur-md;
-    box-shadow: 0 14px 34px -26px hsl(166 36% 12% / 0.25);
-  }
-
   .hairline {
     box-shadow: inset 0 0 0 1px hsl(var(--border));
-  }
-
-  /* The home screen floats on a nature scene, so its surfaces are glass and its
-     ink is paper. */
-  .glass-scene {
-    background-color: hsl(var(--scene-ink) / 0.1);
-    border: 1px solid hsl(var(--scene-ink) / 0.2);
-    backdrop-filter: blur(20px) saturate(140%);
-    -webkit-backdrop-filter: blur(20px) saturate(140%);
   }
 
   .shimmer {
@@ -391,265 +486,15 @@ html[lang="ar"] [class*="tracking-"] {
   .no-scrollbar::-webkit-scrollbar {
     display: none;
   }
-}
 
-@keyframes shimmer {
-  0% {
-    background-position: 100% 0;
-  }
-  100% {
-    background-position: 0 0;
-  }
-}
-
-@keyframes scene-drift {
-  from {
-    transform: scale(1.06) translate3d(-1.5%, 0, 0);
-  }
-  to {
-    transform: scale(1.14) translate3d(1.5%, 0, 0);
-  }
-}
-
-.scene-drift {
-  animation: scene-drift 60s ease-in-out infinite alternate;
-}
-
-@keyframes scene-mist {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-.scene-mist {
-  width: 200%;
-  background:
-    radial-gradient(55% 100% at 20% 70%, hsl(0 0% 100% / 0.18), transparent 70%),
-    radial-gradient(50% 90% at 65% 80%, hsl(0 0% 100% / 0.12), transparent 70%);
-  filter: blur(26px);
-  animation: scene-mist 90s linear infinite;
-}
-
-@keyframes scene-twinkle {
-  0%,
-  100% {
-    opacity: 0.2;
-  }
-  50% {
-    opacity: 0.9;
-  }
-}
-
-.scene-star {
-  animation-name: scene-twinkle;
-  animation-iteration-count: infinite;
-  animation-timing-function: ease-in-out;
-}
-
-@keyframes scene-rise {
-  from {
-    transform: translate3d(0, 20px, 0);
-    opacity: 0;
-  }
-  50% {
-    opacity: 0.5;
-  }
-  to {
-    transform: translate3d(14px, -60px, 0);
-    opacity: 0;
-  }
-}
-
-.scene-mote {
-  width: 4px;
-  height: 4px;
-  background-color: hsl(var(--gold) / 0.7);
-  filter: blur(1px);
-  animation-name: scene-rise;
-  animation-iteration-count: infinite;
-  animation-timing-function: ease-in-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scene-drift,
-  .scene-mist,
-  .scene-star,
-  .scene-mote {
-    animation: none;
-  }
-}
-
-@keyframes route-enter {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* No fill mode and no will-change: a lingering transform would turn this
-   wrapper into the containing block for the reader's fixed header. */
-.route-enter {
-  animation: route-enter 260ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .route-enter {
-    animation: none;
-    transform: none;
-  }
-
-  /* Global floor: decorative motion (fade-up entrances, breathe, shimmer,
-     smooth scrolling, sheet slides) goes away; state changes stay instant.
-     Functional opacity swaps are short enough to remain harmless. */
-  html {
-    scroll-behavior: auto;
-  }
-
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
-@keyframes eq-bar {
-  0%,
-  100% {
-    transform: scaleY(0.32);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-
-.eq-bar {
-  transform-origin: bottom;
-  animation: eq-bar 0.9s ease-in-out infinite;
-}
-
-/* Range inputs: a defined, grabbable thumb under appearance-none. */
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 999px;
-  background-color: hsl(var(--primary));
-  border: 2px solid hsl(var(--card));
-  box-shadow: 0 1px 4px hsl(166 40% 10% / 0.35);
-  cursor: pointer;
-}
-
-input[type="range"]::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
-  border-radius: 999px;
-  background-color: hsl(var(--primary));
-  border: 2px solid hsl(var(--card));
-  box-shadow: 0 1px 4px hsl(166 40% 10% / 0.35);
-  cursor: pointer;
-}
-
-/* Reading/player finishing pass: book-stock depth, blended home bands and touch feedback. */
-@layer components {
-  .mushaf-paper {
-    position: relative;
-    isolation: isolate;
-    overflow: visible !important;
-    background-color: hsl(var(--card));
-    background-image:
-      linear-gradient(90deg, hsl(var(--gold) / 0.055), transparent 9%, transparent 91%, hsl(var(--gold) / 0.045)),
-      var(--mushaf-bg);
-    box-shadow: 0 20px 50px -35px hsl(var(--foreground) / 0.42), inset 5px 0 9px -8px hsl(var(--foreground) / 0.28), inset -1px 0 hsl(var(--card) / 0.8);
-  }
-
-  .mushaf-paper > div:first-child {
-    background: hsl(var(--card) / 0.28);
-    box-shadow: inset 0 0 0 3px hsl(var(--gold) / 0.07);
-  }
-
-  .player-cover .text-foreground {
-    color: rgba(255, 255, 255, 0.9) !important;
-  }
-
-  .player-cover a {
-    border-color: rgba(255, 255, 255, 0.2) !important;
-    background-color: rgba(255, 255, 255, 0.1) !important;
-    color: white !important;
-  }
-
-  .page-turn-control {
-    min-height: 48px;
-    border-color: hsl(var(--gold) / 0.3);
-    box-shadow: 0 5px 14px -10px hsl(var(--foreground) / 0.55);
-  }
-
-  [data-motion="off"] *,
-  [data-motion="off"] *::before,
-  [data-motion="off"] *::after {
-    animation: none !important;
-    scroll-behavior: auto !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
-
-@layer components {
-  .player-cover > div:nth-of-type(2) ~ div {
-    z-index: 2;
-  }
-
-  .player-cover > div:first-of-type {
-    z-index: 0;
-  }
-
-  .player-cover > div:first-of-type svg {
-    color: rgba(255, 255, 255, 0.6);
-  }
-
-  .player-cover > div:nth-of-type(3) {
-    z-index: 1;
-  }
-}
-
-@layer components {
-  .mushaf-paper > div:first-child {
-    background: hsl(var(--card) / 0.28);
-    box-shadow: inset 0 0 0 3px hsl(var(--gold) / 0.07);
-  }
-
-  .mushaf-paper {
-    isolation: isolate;
-    overflow: visible !important;
-    box-shadow: 0 20px 50px -35px hsl(var(--foreground) / 0.42), inset 5px 0 9px -8px hsl(var(--foreground) / 0.28), inset -1px 0 hsl(var(--card) / 0.8);
-  }
-}
-
-@layer components {
-  .home-band-1 { background-image: var(--home-band-1), radial-gradient(ellipse at 12% 4%, hsl(var(--gold) / 0.12), transparent 46%); }
-  .home-band-2 { background-image: var(--home-band-2), radial-gradient(ellipse at 88% 22%, hsl(var(--primary) / 0.08), transparent 48%); }
-  .home-band-3 { background-image: var(--home-band-3), radial-gradient(ellipse at 20% 80%, hsl(var(--gold) / 0.08), transparent 50%); }
-  .mushaf-paper > div:first-child { background-color: hsl(var(--card) / 0.18); box-shadow: inset 0 0 0 3px hsl(var(--gold) / 0.07); }
-}
-
-
-@layer components {
   .waveform-scrubber {
     --wave-active: hsl(var(--gold));
     --wave-inactive: hsl(var(--foreground) / 0.19);
     isolation: isolate;
-    background: linear-gradient(180deg, hsl(var(--background) / 0.38), hsl(var(--background) / 0.12));
-    border: 1px solid hsl(var(--foreground) / 0.055);
+    background: linear-gradient(180deg, hsl(var(--card) / 0.65), hsl(var(--card) / 0.25));
+    border: 1px solid hsl(var(--border) / 0.8);
   }
+
   .waveform-scrubber::before {
     position: absolute;
     inset-inline: 0.75rem;
@@ -659,6 +504,7 @@ input[type="range"]::-moz-range-thumb {
     background: hsl(var(--foreground) / 0.11);
     transform: translateY(-50%);
   }
+
   .waveform-bar {
     height: var(--bar-height);
     min-width: 1px;
@@ -667,16 +513,267 @@ input[type="range"]::-moz-range-thumb {
     transform-origin: center;
     transition: background-color 120ms ease-out, opacity 120ms ease-out;
   }
-  .waveform-bar.is-played { background-color: var(--wave-active); }
-  .waveform-head { background: var(--wave-active); box-shadow: 0 0 12px hsl(var(--gold) / 0.52); }
-  .waveform-head-glow { background: hsl(var(--gold) / 0.2); }
-  .waveform-head-dot { background: hsl(var(--gold)); box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 12px hsl(var(--gold) / 0.65); }
+
+  .waveform-bar.is-played {
+    background-color: var(--wave-active);
+  }
+
+  .waveform-head {
+    background: var(--wave-active);
+    box-shadow: 0 0 12px hsl(var(--gold) / 0.52);
+  }
+
+  .waveform-head-glow {
+    background: hsl(var(--gold) / 0.2);
+  }
+
+  .waveform-head-dot {
+    background: hsl(var(--gold));
+    box-shadow: 0 0 0 3px hsl(var(--background)), 0 0 12px hsl(var(--gold) / 0.65);
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .waveform-bar { transition: none; }
+    .waveform-bar {
+      transition: none;
+    }
   }
 }
 
-@layer components {
-  .player-cover { box-shadow: 0 22px 52px -34px hsl(var(--primary) / 0.55); }
-  [data-theme="amoled"] .player-cover { background: radial-gradient(90% 75% at 100% 0%, hsl(var(--gold) / 0.18), transparent 62%), linear-gradient(145deg, #071410, #020705 70%); }
+@keyframes shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: 0 0; }
+}
+
+@keyframes route-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.route-enter {
+  animation: route-enter 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-enter {
+    animation: none;
+    transform: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes eq-bar {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(1); }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq-bar 0.9s ease-in-out infinite;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background-color: hsl(var(--primary));
+  border: 2px solid hsl(var(--card));
+  box-shadow: 0 1px 4px hsl(160 30% 10% / 0.35);
+  cursor: pointer;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background-color: hsl(var(--primary));
+  border: 2px solid hsl(var(--card));
+  box-shadow: 0 1px 4px hsl(160 30% 10% / 0.35);
+  cursor: pointer;
+}
+
+/* ── KSU-style Antique Gold & Slate Madinah Mushaf palette ── */
+.tazhib-scope {
+  --tz-gold: #c29c5f;
+  --tz-gold-deep: #8d6833;
+  --tz-gold-soft: #e6d1a7;
+  --tz-slate: #7a7e8f;
+  --tz-slate-deep: #4e5365;
+  --tz-slate-soft: #c5c8d4;
+  --tz-ink: #1e1b18;
+  --tz-paper: #fcfbf7;
+  --tz-cartouche: #f8f5ec;
+  --tz-text: #181512;
+  --tz-numeral: #2b2722;
+  --tz-play-bg: #e1edf4;
+  --tz-hover-bg: #eff3f5;
+  --tz-word-bg: #f3e6cb;
+  --tz-word-line: #9a7030;
+  --tz-ribbon: #9e1b1b;
+  --tz-ribbon-dark: #690e0e;
+  --tz-ribbon-shine: #c83232;
+  --tz-gutter-a: rgba(24, 21, 18, 0.16);
+  --tz-gutter-b: rgba(24, 21, 18, 0.04);
+  --tz-shadow: rgba(34, 28, 18, 0.22);
+}
+
+.dark .tazhib-scope,
+[data-theme="dark"] .tazhib-scope {
+  --tz-gold: #a6854d;
+  --tz-gold-deep: #70552b;
+  --tz-gold-soft: #4e3e24;
+  --tz-slate: #313747;
+  --tz-slate-deep: #1e2330;
+  --tz-slate-soft: #565f75;
+  --tz-ink: #07080a;
+  --tz-paper: #14171c;
+  --tz-cartouche: #1b2028;
+  --tz-text: #f0ebe1;
+  --tz-numeral: #e2d8c5;
+  --tz-play-bg: #20313f;
+  --tz-hover-bg: #1e242e;
+  --tz-word-bg: #362a18;
+  --tz-word-line: #cda15b;
+  --tz-ribbon: #a62124;
+  --tz-ribbon-dark: #640f12;
+  --tz-ribbon-shine: #cc3539;
+  --tz-gutter-a: rgba(0, 0, 0, 0.58);
+  --tz-gutter-b: rgba(0, 0, 0, 0.18);
+  --tz-shadow: rgba(0, 0, 0, 0.56);
+}
+
+[data-theme="amoled"] .tazhib-scope {
+  --tz-gold: #8c6e3e;
+  --tz-gold-deep: #5a4422;
+  --tz-gold-soft: #3a2e1a;
+  --tz-slate: #222633;
+  --tz-slate-deep: #141720;
+  --tz-slate-soft: #40475a;
+  --tz-ink: #020203;
+  --tz-paper: #060709;
+  --tz-cartouche: #0d0f14;
+  --tz-text: #ece7dc;
+  --tz-numeral: #d8ceba;
+  --tz-play-bg: #16232e;
+  --tz-hover-bg: #12161c;
+  --tz-word-bg: #2a2011;
+  --tz-word-line: #b98f4d;
+  --tz-ribbon: #931c20;
+  --tz-ribbon-dark: #540b0e;
+  --tz-ribbon-shine: #b82f34;
+  --tz-gutter-a: rgba(0, 0, 0, 0.8);
+  --tz-gutter-b: rgba(0, 0, 0, 0.3);
+  --tz-shadow: rgba(0, 0, 0, 0.85);
+}
+
+/* ── Printed-image Madinah Mushaf (475x690 outer leaf, 455x670 image viewport) ── */
+.mushaf-page-leaf {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 475 / 690;
+  background-color: #fcfbf7;
+  box-shadow: 0 20px 44px -26px var(--tz-shadow);
+  overflow: hidden;
+  border-radius: 3px;
+}
+
+.dark .mushaf-page-leaf,
+[data-theme="dark"] .mushaf-page-leaf {
+  background-color: #121212;
+}
+
+[data-theme="amoled"] .mushaf-page-leaf {
+  background-color: #050505;
+}
+
+.mushaf-page-image-area {
+  position: absolute;
+  top: 1.449275%;
+  right: 2.105263%;
+  bottom: 1.449275%;
+  left: 2.105263%;
+  overflow: hidden;
+}
+
+.mushaf-page-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  user-select: none;
+  pointer-events: none;
+}
+
+.dark .mushaf-page-image,
+[data-theme="dark"] .mushaf-page-image {
+  filter: invert(0.925) hue-rotate(180deg) brightness(0.95) contrast(1.06);
+}
+
+[data-theme="amoled"] .mushaf-page-image {
+  filter: invert(0.98) hue-rotate(180deg) brightness(0.94) contrast(1.08);
+}
+
+.mushaf-ayah-hitbox {
+  position: absolute;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  border-radius: 3px;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.mushaf-ayah-hitbox:hover,
+.mushaf-ayah-hitbox.is-hovered {
+  background: rgba(180, 141, 62, 0.14);
+}
+
+.mushaf-ayah-hitbox.is-playing {
+  background: rgba(39, 107, 82, 0.22);
+}
+
+.mushaf-ayah-hitbox.is-selected {
+  background: rgba(194, 156, 95, 0.26);
+  box-shadow: inset 0 0 0 1px rgba(141, 104, 51, 0.38);
+}
+
+.dark .mushaf-ayah-hitbox:hover,
+.dark .mushaf-ayah-hitbox.is-hovered,
+[data-theme="dark"] .mushaf-ayah-hitbox:hover,
+[data-theme="dark"] .mushaf-ayah-hitbox.is-hovered,
+[data-theme="amoled"] .mushaf-ayah-hitbox:hover,
+[data-theme="amoled"] .mushaf-ayah-hitbox.is-hovered {
+  background: rgba(214, 184, 116, 0.2);
+}
+
+.dark .mushaf-ayah-hitbox.is-playing,
+[data-theme="dark"] .mushaf-ayah-hitbox.is-playing,
+[data-theme="amoled"] .mushaf-ayah-hitbox.is-playing {
+  background: rgba(118, 185, 156, 0.24);
+}
+
+.dark .mushaf-ayah-hitbox.is-selected,
+[data-theme="dark"] .mushaf-ayah-hitbox.is-selected,
+[data-theme="amoled"] .mushaf-ayah-hitbox.is-selected {
+  background: rgba(214, 184, 116, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(214, 184, 116, 0.45);
+}
+
+.mushaf-ayah-hitbox.show-debug {
+  border: 1px dashed rgba(210, 48, 48, 0.65);
+}
+
+.mushaf-ayah-hitbox:focus-visible {
+  outline: 2px solid #8d6833;
+  outline-offset: 1px;
 }

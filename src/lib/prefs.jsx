@@ -27,6 +27,7 @@ export const DEFAULT_PREFS = {
   downloadQuality: "128",
   readingBackground: "paper",
   mushafMode: "paged",
+  debugMushafHitboxes: false,
   hadithVoiceURI: "",
   hadithVoiceMode: "device",
   hadithSpeechRate: 0.95,
@@ -411,11 +412,11 @@ export function PrefsProvider({ children }) {
       if (raw) {
         const stored = JSON.parse(raw);
         const merged = { ...DEFAULT_PREFS, ...stored };
-        // Arabic became the app default: apply it once for existing visitors.
-        if (!stored.langDefaultApplied) {
+        // Arabic is the default only when no language has been chosen yet.
+        if (!stored.language) {
           merged.language = "ar";
-          merged.langDefaultApplied = true;
         }
+        merged.langDefaultApplied = true;
         // The player keeps its own reciter list, seeded from the reader's choice.
         if (!stored.playerReciter) merged.playerReciter = merged.reciter;
         // A reciter that is no longer offered would leave the picker blank and

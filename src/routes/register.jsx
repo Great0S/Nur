@@ -1,4 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { RegisterPage } from "@/components/auth/RegisterPage";
+import { Navigate, createFileRoute } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/register")({ ssr: false, component: RegisterPage });
+function LocalRedirect() {
+  return <Navigate to="/profile" replace />;
+}
+
+export const Route = createFileRoute("/register")({ ssr: false, component: LocalRedirect });

@@ -77,3 +77,30 @@ export function setSystemBarColor(hex, darkText = false) {
     }
   }
 }
+
+export async function checkExactAlarmPermission() {
+  const native = getNative();
+  if (native?.checkExactAlarmPermission) {
+    try {
+      return await native.checkExactAlarmPermission();
+    } catch {
+      return { granted: false, supported: false };
+    }
+  }
+  if (typeof Notification !== "undefined") {
+    return { granted: Notification.permission === "granted", supported: false };
+  }
+  return { granted: false, supported: false };
+}
+
+export async function schedulePrayerAlerts(payload) {
+  const native = getNative();
+  if (native?.schedulePrayerAlerts) {
+    try {
+      return await native.schedulePrayerAlerts(payload);
+    } catch {
+      return { scheduled: 0, native: true };
+    }
+  }
+  return { scheduled: 0, native: false };
+}

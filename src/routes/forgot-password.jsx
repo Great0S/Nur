@@ -1,7 +1,10 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ForgotPasswordPage } from "@/components/auth/ForgotPasswordPage";
+import { Navigate, createFileRoute } from "@tanstack/react-router";
+
+function LocalRedirect() {
+  return <Navigate to="/profile" replace />;
+}
 
 export const Route = createFileRoute("/forgot-password")({
   ssr: false,
-  component: ForgotPasswordPage,
+  component: LocalRedirect,
 });

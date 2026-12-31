@@ -1,21 +1,24 @@
 import { usePrefs } from "@/lib/prefs";
-import { CALCULATION_METHODS } from "@/lib/prayer";
-import { reciterOptions } from "@/lib/reciters";
+import { calculationMethodOptions } from "@/lib/prayer";
 import SelectSheet from "@/components/ui/SelectSheet";
+import ReciterSelectSheet from "@/components/quran/ReciterSelectSheet";
 
 const BACKGROUNDS = [
-  { id: "paper", label: "ورقي" },
-  { id: "plain", label: "بسيط" },
-  { id: "sepia", label: "بني فاتح" },
+  { id: "paper", ar: "ورقي", en: "Paper" },
+  { id: "plain", ar: "بسيط", en: "Plain" },
+  { id: "sepia", ar: "بني فاتح", en: "Sepia" },
 ];
 
-export default function ReaderSettingsSheet({ children, open }) {
+export default function ReaderSettingsSheet({ children }) {
   const { prefs, update } = usePrefs();
+  const isAr = prefs.language !== "en";
 
   return (
-    <div className={open ? "space-y-6" : "space-y-6"}>
+    <div className="space-y-6">
       <section>
-        <p className="text-[12px] font-medium text-muted-foreground">حجم الخط</p>
+        <p className="text-[12px] font-medium text-muted-foreground">
+          {isAr ? "حجم الخط" : "Text size"}
+        </p>
         <div className="mt-3 flex items-center gap-3">
           <span className="text-[11px] text-muted-foreground">A</span>
           <input
@@ -26,24 +29,27 @@ export default function ReaderSettingsSheet({ children, open }) {
             value={prefs.fontScale}
             onChange={(event) => update({ fontScale: Number(event.target.value) })}
             className="h-1 flex-1 cursor-pointer appearance-none rounded-full bg-border accent-[hsl(var(--primary))]"
-            aria-label="حجم الخط"
+            aria-label={isAr ? "حجم الخط" : "Text size"}
           />
           <span className="text-[17px] text-muted-foreground">A</span>
         </div>
       </section>
 
       <section>
-        <p className="text-[12px] font-medium text-muted-foreground">تباعد الأسطر</p>
+        <p className="text-[12px] font-medium text-muted-foreground">
+          {isAr ? "تباعد الأسطر" : "Line spacing"}
+        </p>
         <div className="mt-3 flex gap-2">
           {[1.8, 2.1, 2.4, 2.7].map((value) => (
             <button
               key={value}
               type="button"
+              aria-pressed={prefs.lineHeight === value}
               onClick={() => update({ lineHeight: value })}
               className={
                 prefs.lineHeight === value
-                  ? "flex-1 rounded-xl border border-gold/60 bg-gold-soft/40 py-2 text-[12px]"
-                  : "flex-1 rounded-xl border border-border/70 py-2 text-[12px] text-muted-foreground"
+                  ? "min-h-11 flex-1 rounded-xl border border-gold/60 bg-gold-soft/40 py-2 text-[12px] font-medium"
+                  : "min-h-11 flex-1 rounded-xl border border-border/70 py-2 text-[12px] text-muted-foreground"
               }
             >
               {value}
@@ -54,58 +60,70 @@ export default function ReaderSettingsSheet({ children, open }) {
 
       <section className="space-y-2">
         <Toggle
-          label="الترجمة"
-          description="إظهار المعنى تحت كل آية"
+          label={isAr ? "الترجمة" : "Translation"}
+          description={isAr ? "إظهار المعنى تحت كل آية" : "Show translation below each ayah"}
           checked={prefs.translationVisible}
           onChange={(value) => update({ translationVisible: value })}
+        />
+        <Toggle
+          label={isAr ? "معايرة مناطق الآيات" : "Show ayah hitboxes"}
+          description={
+            isAr
+              ? "إظهار حدود اللمس على صفحات المصحف المصوّرة"
+              : "Outline clickable ayah regions on printed Mushaf pages"
+          }
+          checked={Boolean(prefs.debugMushafHitboxes)}
+          onChange={(value) => update({ debugMushafHitboxes: value })}
         />
       </section>
 
       <section>
-        <p className="text-[12px] font-medium text-muted-foreground">خلفية القراءة</p>
+        <p className="text-[12px] font-medium text-muted-foreground">
+          {isAr ? "خلفية القراءة" : "Reading background"}
+        </p>
         <div className="mt-3 flex gap-2">
           {BACKGROUNDS.map((background) => (
             <button
               key={background.id}
               type="button"
+              aria-pressed={prefs.readingBackground === background.id}
               onClick={() => update({ readingBackground: background.id })}
               className={
                 prefs.readingBackground === background.id
-                  ? "flex-1 rounded-xl border border-gold/60 bg-gold-soft/40 py-2 text-[12px]"
-                  : "flex-1 rounded-xl border border-border/70 py-2 text-[12px] text-muted-foreground"
+                  ? "min-h-11 flex-1 rounded-xl border border-gold/60 bg-gold-soft/40 py-2 text-[12px] font-medium"
+                  : "min-h-11 flex-1 rounded-xl border border-border/70 py-2 text-[12px] text-muted-foreground"
               }
             >
-              {background.label}
+              {isAr ? background.ar : background.en}
             </button>
           ))}
         </div>
       </section>
 
       <section>
-        <p className="text-[12px] font-medium text-muted-foreground">قارئ التلاوة</p>
+        <p className="text-[12px] font-medium text-muted-foreground">
+          {isAr ? "قارئ التلاوة" : "Reciter"}
+        </p>
         <div className="mt-2">
-          <SelectSheet
+          <ReciterSelectSheet
             value={prefs.reciter}
             onChange={(next) => update({ reciter: next })}
-            title="قارئ التلاوة"
-            searchable
-            options={reciterOptions(prefs.language)}
+            title={isAr ? "قارئ التلاوة" : "Reciter"}
           />
         </div>
       </section>
 
       <section>
-        <p className="text-[12px] font-medium text-muted-foreground">حساب أوقات الصلاة</p>
+        <p className="text-[12px] font-medium text-muted-foreground">
+          {isAr ? "حساب أوقات الصلاة" : "Prayer calculation method"}
+        </p>
         <div className="mt-2">
           <SelectSheet
             value={prefs.prayerMethod}
             onChange={(next) => update({ prayerMethod: Number(next) })}
-            title="حساب أوقات الصلاة"
+            title={isAr ? "حساب أوقات الصلاة" : "Prayer calculation method"}
             searchable
-            options={CALCULATION_METHODS.map((method) => ({
-              value: method.id,
-              label: method.label,
-            }))}
+            options={calculationMethodOptions(prefs.language)}
           />
         </div>
       </section>

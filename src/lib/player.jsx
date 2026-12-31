@@ -1,8 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { speak, stopSpeaking } from "@/lib/speech";
 import { usePrefs } from "@/lib/prefs";
-import { DEFAULT_RECITER, reciterAudioUrl } from "@/lib/reciters";
+import { DEFAULT_RECITER, reciterAudioUrl, reciterFallbackUrl } from "@/lib/reciters";
+import { findAyahTimingAtMs, findTimingForAyah, findWordTimingAtMs } from "@/lib/audioTimings";
 import { peekPlayableUrl, resolvePlayableUrl } from "@/lib/offlineAudio";
+import { clampFadeMs, clampSpeed, clampVolume, fadeVolumeAt } from "@/lib/audioMath";
+import { advanceRepeatState, clampRepeatConfig } from "@/lib/hifzRepeat";
 
 const PlayerContext = createContext(null);
 
@@ -43,21 +46,16 @@ export function PlayerProvider({ children }) {
   const [part, setPart] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [loop, setLoop] = useState(false);
-  const [speed, setSpeedState] = useState(() => {
-    const saved = Number(prefs.playbackSpeed);
-    return Number.isFinite(saved) && saved >= 0.5 && saved <= 2 ? saved : 1;
-  });
+  const [speed, setSpeedState] = useState(() => clampSpeed(prefs.playbackSpeed));
   const [sleepAt, setSleepAt] = useState(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [loadToken, setLoadToken] = useState(0);
-  const [volume, setVolumeState] = useState(() => {
-    const saved = Number(prefs.playerVolume);
-    return Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : 1;
-  });
+  const [volume, setVolumeState] = useState(() => clampVolume(prefs.playerVolume));
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
   const [audioError, setAudioError] = useState("");
+  const [activeTiming, setActiveTiming] = useState(null);
   const [playbackClock, setPlaybackClock] = useState({ currentTime: 0, at: 0, playing: false, speed: 1 });
   const audioARef = useRef(null);
   const audioBRef = useRef(null);
@@ -68,6 +66,7 @@ export function PlayerProvider({ children }) {
   const fadedRef = useRef({ a: "", b: "" });
   const fadeTimersRef = useRef({ a: 0, b: 0 });
   const trackRef = useRef(null);
+  const itemRef = useRef(null);
   const queueRef = useRef(queue);
   const indexRef = useRef(index);
   const partRef = useRef(part);
@@ -77,24 +76,75 @@ export function PlayerProvider({ children }) {
   const warmedRef = useRef(new Set());
   const errorStreakRef = useRef(0);
   const prefsSpeedSyncedRef = useRef(false);
+  const pendingStreamSeekMsRef = useRef(null);
+  const streamBoundaryLockRef = useRef(0);
   // Both come from the reader's own settings: nothing about the transition is
   // fixed in the player.
   const fadeRef = useRef(Number(prefs.ayahFadeMs) || 0);
   const continuousRef = useRef(prefs.continuousPlayback !== false);
+  // Memorization (hifz) ayah-range repeat state
+  const [repeatConfig, setRepeatConfigState] = useState(null);
+  const [repeatStatus, setRepeatStatus] = useState(null);
+  const repeatConfigRef = useRef(null);
+  const repeatStateRef = useRef({ ayahHit: 1, cycle: 1 });
+  const repeatPauseTimerRef = useRef(0);
+
+  const clearRepeatTimer = useCallback(() => {
+    if (repeatPauseTimerRef.current) {
+      window.clearTimeout(repeatPauseTimerRef.current);
+      repeatPauseTimerRef.current = 0;
+    }
+  }, []);
+
+  const clearRepeat = useCallback(() => {
+    clearRepeatTimer();
+    repeatConfigRef.current = null;
+    repeatStateRef.current = { ayahHit: 1, cycle: 1 };
+    setRepeatConfigState(null);
+    setRepeatStatus(null);
+  }, [clearRepeatTimer]);
+
+  const setRepeatConfig = useCallback(
+    (rawConfig, maxAyah = 286) => {
+      clearRepeatTimer();
+      const safe = clampRepeatConfig(rawConfig, maxAyah);
+      repeatConfigRef.current = safe;
+      repeatStateRef.current = { ayahHit: 1, cycle: 1 };
+      setRepeatConfigState(safe);
+      if (!safe) {
+        setRepeatStatus(null);
+        return;
+      }
+      setRepeatStatus({
+        surahId: safe.surahId,
+        ayah: safe.fromAyah,
+        ayahHit: 1,
+        ayahRepeat: safe.ayahRepeat,
+        cycle: 1,
+        rangeRepeat: safe.rangeRepeat,
+        waiting: false,
+      });
+    },
+    [clearRepeatTimer]
+  );
 
 
 
   useEffect(() => {
     if (!prefs.ready || prefsSpeedSyncedRef.current) return;
     prefsSpeedSyncedRef.current = true;
-    const saved = Number(prefs.playbackSpeed);
-    if (Number.isFinite(saved) && saved >= 0.5 && saved <= 2) setSpeedState(saved);
-    const savedVolume = Number(prefs.playerVolume);
-    if (Number.isFinite(savedVolume)) setVolumeState(Math.min(1, Math.max(0, savedVolume)));
+    const savedSpeed = clampSpeed(prefs.playbackSpeed);
+    setSpeedState(savedSpeed);
+    const savedVolume = clampVolume(prefs.playerVolume);
+    volumeRef.current = savedVolume;
+    setVolumeState(savedVolume);
+    [audioARef.current, audioBRef.current].forEach((audio) => {
+      if (audio) audio.volume = savedVolume;
+    });
   }, [prefs.ready, prefs.playbackSpeed, prefs.playerVolume]);
 
   const setVolume = useCallback((nextVolume) => {
-    const clamped = Math.min(1, Math.max(0, Number(nextVolume) || 0));
+    const clamped = clampVolume(nextVolume);
     volumeRef.current = clamped;
     setVolumeState(clamped);
     updatePrefs({ playerVolume: clamped });
@@ -105,7 +155,7 @@ export function PlayerProvider({ children }) {
 
   const setSpeed = useCallback(
     (nextSpeed) => {
-      const clamped = Math.min(2, Math.max(0.5, Number(nextSpeed) || 1));
+      const clamped = clampSpeed(nextSpeed);
       setSpeedState(clamped);
       updatePrefs?.({ playbackSpeed: clamped });
     },
@@ -127,7 +177,7 @@ export function PlayerProvider({ children }) {
   const resetVolume = (key) => {
     clearFade(key);
     const element = audioFor(key);
-    if (element) element.volume = volume;
+    if (element) element.volume = volumeRef.current;
   };
 
   // An ayah saved for offline listening plays from its local copy; anything else
@@ -162,18 +212,18 @@ export function PlayerProvider({ children }) {
     const element = audioFor(key);
     if (!element) return;
     clearFade(key);
-    const ms = fadeRef.current;
+    const ms = clampFadeMs(fadeRef.current);
     if (!ms) {
-      element.volume = volume;
+      element.volume = volumeRef.current;
       return;
     }
     const started = performance.now();
     element.volume = 0;
     fadeTimersRef.current[key] = window.setInterval(() => {
-      const progress = Math.min(1, (performance.now() - started) / ms);
-      element.volume = progress * volume;
-      if (progress >= 1) {
-        element.volume = volume;
+      const elapsed = performance.now() - started;
+      element.volume = fadeVolumeAt(elapsed, ms, volumeRef.current);
+      if (elapsed >= ms) {
+        element.volume = volumeRef.current;
         clearFade(key);
       }
     }, 16);
@@ -210,6 +260,7 @@ export function PlayerProvider({ children }) {
   continuousRef.current = prefs.continuousPlayback !== false;
 
   const item = queue[index] || null;
+  itemRef.current = item;
   const track = useMemo(() => trackFrom(item, part), [item, part]);
   trackRef.current = track;
 
@@ -221,6 +272,11 @@ export function PlayerProvider({ children }) {
   const nextTarget = useMemo(() => {
     const parts = item?.parts || [];
     if (!parts.length) return null;
+    if (item?.audioMode === "chapter-stream") {
+      const following = queue[index + 1];
+      if (following) return { index: index + 1, part: 0, url: following.parts?.[0]?.url || "" };
+      return null;
+    }
     if (part + 1 < parts.length) {
       return { index, part: part + 1, url: parts[part + 1]?.url || "" };
     }
@@ -229,12 +285,25 @@ export function PlayerProvider({ children }) {
     return null;
   }, [queue, item, index, part]);
 
+  const scheduleStreamSeek = (targetItem, targetPartIdx) => {
+    if (targetItem?.audioMode !== "chapter-stream") {
+      pendingStreamSeekMsRef.current = null;
+      return;
+    }
+    const p = targetItem.parts?.[targetPartIdx];
+    pendingStreamSeekMsRef.current =
+      typeof p?.startMs === "number" ? Math.max(0, p.startMs) : targetPartIdx === 0 ? 0 : null;
+  };
+
   const playQueue = useCallback((items, startIndex = 0, startPartAt = 0) => {
     if (!items || items.length === 0) return;
+    const safeIdx = Math.min(Math.max(startIndex, 0), items.length - 1);
+    scheduleStreamSeek(items[safeIdx], startPartAt);
     setPlaybackClock({ currentTime: 0, at: performance.now(), playing: true, speed: speedRef.current });
     setAudioError("");
+    setActiveTiming(null);
     setQueue(items);
-    setIndex(Math.min(Math.max(startIndex, 0), items.length - 1));
+    setIndex(safeIdx);
     setPart(startPartAt);
     setIsPlaying(true);
   }, []);
@@ -310,8 +379,12 @@ export function PlayerProvider({ children }) {
       });
     }
   }, []);
-  const pause = useCallback(() => setIsPlaying(false), []);
+  const pause = useCallback(() => {
+    clearRepeatTimer();
+    setIsPlaying(false);
+  }, [clearRepeatTimer]);
   const clear = useCallback(() => {
+    clearRepeat();
     stopSpeaking();
     warmedRef.current.clear();
     errorStreakRef.current = 0;
@@ -324,22 +397,26 @@ export function PlayerProvider({ children }) {
     setIsPlaying(false);
     setAudioError("");
     setSleepAt(null);
-  }, []);
+  }, [clearRepeat]);
 
   const step = useCallback(() => {
     const items = queueRef.current;
     const current = items[indexRef.current];
     const parts = current?.parts || [];
     if (partRef.current + 1 < parts.length) {
-      setPart(partRef.current + 1);
+      const nextPartIdx = partRef.current + 1;
+      scheduleStreamSeek(current, nextPartIdx);
+      setPart(nextPartIdx);
       return;
     }
     if (indexRef.current + 1 < items.length) {
+      scheduleStreamSeek(items[indexRef.current + 1], 0);
       setIndex(indexRef.current + 1);
       setPart(0);
       return;
     }
     if (loopRef.current && items.length) {
+      scheduleStreamSeek(items[0], 0);
       setIndex(0);
       setPart(0);
       return;
@@ -350,21 +427,47 @@ export function PlayerProvider({ children }) {
   const next = step;
 
   const prev = useCallback(() => {
+    const items = queueRef.current;
+    const current = items[indexRef.current];
     if (partRef.current > 0) {
-      setPart(partRef.current - 1);
+      const prevPartIdx = partRef.current - 1;
+      scheduleStreamSeek(current, prevPartIdx);
+      setPart(prevPartIdx);
       return;
     }
     if (indexRef.current > 0) {
+      scheduleStreamSeek(items[indexRef.current - 1], 0);
       setIndex(indexRef.current - 1);
       setPart(0);
     }
   }, []);
 
   const jumpTo = useCallback((nextIndex, startPartAt = 0) => {
-    const length = queueRef.current.length;
+    const items = queueRef.current;
+    const length = items.length;
     if (!length) return;
-    setIndex(Math.min(Math.max(nextIndex, 0), length - 1));
+    const safeIdx = Math.min(Math.max(nextIndex, 0), length - 1);
+    scheduleStreamSeek(items[safeIdx], startPartAt);
+    setIndex(safeIdx);
     setPart(startPartAt);
+  }, []);
+
+  const seekToAyah = useCallback((ayahNumber) => {
+    const current = itemRef.current;
+    if (!current?.parts?.length) return;
+    const targetIdx = current.parts.findIndex((p) => Number(p.ayah) === Number(ayahNumber));
+    if (targetIdx < 0) return;
+    if (current.audioMode === "chapter-stream") {
+      const bounds = findTimingForAyah(current.ayahTimings, ayahNumber);
+      const audio = activeAudio();
+      if (bounds && audio && audio.readyState > 0) {
+        audio.currentTime = bounds.startMs / 1000;
+        pendingStreamSeekMsRef.current = null;
+      } else if (bounds) {
+        pendingStreamSeekMsRef.current = bounds.startMs;
+      }
+    }
+    setPart(targetIdx);
   }, []);
 
   const removeAt = useCallback((removeIndex) => {
@@ -418,10 +521,19 @@ export function PlayerProvider({ children }) {
   // The coming ayah is buffered in the element that is not sounding right now,
   // so at the boundary there is nothing left to download or decode from scratch.
   useEffect(() => {
-    const url = nextTarget?.url;
-    if (!url) return;
     const key = idleKey();
     const other = audioFor(key);
+    const url = nextTarget?.url;
+    if (!url) {
+      if (other && loadedRef.current[key]) {
+        other.pause();
+        other.removeAttribute("src");
+        loadedRef.current[key] = "";
+        sourceUrlRef.current[key] = "";
+        sourceMetaRef.current[key] = null;
+      }
+      return;
+    }
     if (!other || loadedRef.current[key] === url) return;
     const nextItem = queueRef.current[nextTarget.index];
     const nextPart = nextItem?.parts?.[nextTarget.part];
@@ -438,7 +550,7 @@ export function PlayerProvider({ children }) {
     const audio = activeAudio();
     const other = idleAudio();
     if (!audio) return;
-    audio.volume = volume;
+    audio.volume = volumeRef.current;
     if (!track) {
       setIsPlaying(false);
       audioARef.current?.pause();
@@ -473,16 +585,32 @@ export function PlayerProvider({ children }) {
         globalNumber: track.globalNumber,
         surahId: track.surahId,
         ayah: track.ayah,
+        reciter: track.reciter || itemRef.current?.reciter,
       });
       setCurrentTime(0);
       setDuration(0);
       setPlaybackClock({ currentTime: 0, at: performance.now(), playing: false, speed });
+    } else if (
+      itemRef.current?.audioMode === "chapter-stream" &&
+      pendingStreamSeekMsRef.current !== null &&
+      audio.readyState > 0
+    ) {
+      const targetSec = Math.max(0, pendingStreamSeekMsRef.current / 1000);
+      pendingStreamSeekMsRef.current = null;
+      try {
+        audio.currentTime = targetSec;
+        setCurrentTime(targetSec);
+      } catch {
+        /* wait for metadata */
+      }
     }
     audio.playbackRate = speed;
     if (isPlaying) {
       setAudioError("");
       setPlaybackClock({ currentTime: audio.currentTime || 0, at: performance.now(), playing: true, speed });
-      warmAhead(queueRef.current[indexRef.current], partRef.current);
+      if (itemRef.current?.audioMode !== "chapter-stream") {
+        warmAhead(queueRef.current[indexRef.current], partRef.current);
+      }
       if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration);
       startPart(activeKeyRef.current, track.url);
       const promise = audio.play();
@@ -499,7 +627,7 @@ export function PlayerProvider({ children }) {
       audio.pause();
       other?.pause();
     }
-  }, [track, isPlaying, speed, step, loadToken, volume]);
+  }, [track, isPlaying, speed, step, loadToken]);
 
   useEffect(() => {
     if (!sleepAt) return undefined;
@@ -550,16 +678,17 @@ export function PlayerProvider({ children }) {
     return undefined;
   }, [track, isPlaying, prev, next, seek]);
 
-  // Unmount cleanup so no fade interval or audio continues after provider teardown.
+  // Unmount cleanup so no fade interval, repeat pause timer, or audio continues after provider teardown.
   useEffect(
     () => () => {
       clearFade("a");
       clearFade("b");
+      clearRepeatTimer();
       audioARef.current?.pause();
       audioBRef.current?.pause();
       stopSpeaking();
     },
-    []
+    [clearRepeatTimer]
   );
 
   const handleEnded = () => {
@@ -568,6 +697,74 @@ export function PlayerProvider({ children }) {
     // end event here is what keeps the queue from racing through the surah.
     const ended = activeAudio();
     if (ended && !ended.getAttribute("src")) return;
+
+    // Memorization (hifz) ayah-range repeat takes precedence over default loop/continuous behavior.
+    const rep = repeatConfigRef.current;
+    const currentTrack = trackRef.current;
+    if (rep?.enabled && currentTrack?.kind === "quran" && Number(currentTrack.surahId) === Number(rep.surahId)) {
+      const outcome = advanceRepeatState(
+        {
+          currentAyah: Number(currentTrack.ayah),
+          ayahHit: repeatStateRef.current.ayahHit,
+          cycle: repeatStateRef.current.cycle,
+        },
+        rep
+      );
+      if (outcome.action === "stop") {
+        clearRepeat();
+        setIsPlaying(false);
+        return;
+      }
+      repeatStateRef.current = { ayahHit: outcome.nextAyahHit, cycle: outcome.nextCycle };
+      const applyTransition = () => {
+        if (!isPlayingRef.current) return;
+        setRepeatStatus({
+          surahId: rep.surahId,
+          ayah: outcome.nextAyah,
+          ayahHit: outcome.nextAyahHit,
+          ayahRepeat: rep.ayahRepeat,
+          cycle: outcome.nextCycle,
+          rangeRepeat: rep.rangeRepeat,
+          waiting: false,
+        });
+        if (outcome.action === "repeat_ayah") {
+          const audio = activeAudio();
+          if (audio) {
+            audio.currentTime = 0;
+            startPart(activeKeyRef.current, loadedRef.current[activeKeyRef.current]);
+            audio.play().catch(() => setIsPlaying(false));
+          }
+          return;
+        }
+        const currentItem = queueRef.current[indexRef.current];
+        const parts = currentItem?.parts || [];
+        const targetPart = parts.findIndex((p) => Number(p.ayah) === Number(outcome.nextAyah));
+        if (targetPart >= 0) {
+          setPart(targetPart);
+          setLoadToken((v) => v + 1);
+        } else {
+          setIsPlaying(false);
+        }
+      };
+
+      clearRepeatTimer();
+      if (outcome.pauseMs > 0) {
+        setRepeatStatus({
+          surahId: rep.surahId,
+          ayah: outcome.nextAyah,
+          ayahHit: outcome.nextAyahHit,
+          ayahRepeat: rep.ayahRepeat,
+          cycle: outcome.nextCycle,
+          rangeRepeat: rep.rangeRepeat,
+          waiting: true,
+        });
+        repeatPauseTimerRef.current = window.setTimeout(applyTransition, outcome.pauseMs);
+      } else {
+        applyTransition();
+      }
+      return;
+    }
+
     if (loopRef.current) {
       const audio = activeAudio();
       if (audio) {
@@ -626,38 +823,58 @@ export function PlayerProvider({ children }) {
     if (!audio) return;
     const key = audio === audioARef.current ? "a" : "b";
     const src = sourceUrlRef.current[key] || "";
+    const current = sourceMetaRef.current[key] || (audio === activeAudio() ? trackRef.current : null);
     const resume = () => {
       if (isPlayingRef.current && audio === activeAudio()) {
         audio.play().catch(() => setIsPlaying(false));
       }
     };
-    // islamic.network serves the same ayah at a lower quality, so a heavy file
-    // is retried there before anything else is tried.
-    if (src.includes("/128/")) {
-      setSource(key, src.replace("/128/", "/64/"));
+
+    // 1) Primary EveryAyah miss -> try AlQuran Cloud strictly as fallback
+    if (
+      current?.globalNumber &&
+      current?.surahId &&
+      src.includes("everyayah.com")
+    ) {
+      const fallbackUrl = reciterFallbackUrl(
+        current.reciter || itemRef.current?.reciter,
+        { globalNumber: current.globalNumber, surah: current.surahId, ayah: current.ayah },
+        "128"
+      );
+      if (fallbackUrl && fallbackUrl !== src) {
+        setSource(key, fallbackUrl, current);
+        resume();
+        return;
+      }
+    }
+
+    // 2) AlQuran Cloud fallback bitrate downgrade (128 -> 64)
+    if (src.includes("cdn.islamic.network") && src.includes("/128/")) {
+      setSource(key, src.replace("/128/", "/64/"), current);
       resume();
       return;
     }
-    const current = sourceMetaRef.current[key] || (audio === activeAudio() ? trackRef.current : null);
-    // A reciter can be missing an ayah or two: the same verse from the default
-    // reciter keeps the surah going instead of leaving it silent.
-    if (current?.globalNumber && current?.surahId && !src.includes("/quran/audio/")) {
+
+    // 3) Last-resort default verified EveryAyah ayah before counting streak failures
+    if (current?.globalNumber && current?.surahId && !src.includes("Alafasy_128kbps")) {
       const safe = reciterAudioUrl(
         DEFAULT_RECITER,
         { globalNumber: current.globalNumber, surah: current.surahId, ayah: current.ayah },
         "128"
       );
       if (src !== safe) {
-        setSource(key, safe, current);
+        setSource(key, safe, { ...current, reciter: DEFAULT_RECITER });
         resume();
         return;
       }
     }
+
     setAudioError("Could not load this recitation. Check your connection and retry.");
-    // Nothing left to try for this verse: move on rather than stop the surah.
-    // But a dead network would otherwise cascade-skip the whole queue in a
-    // blink; stop after a short streak of consecutive failures instead.
     if (audio !== activeAudio()) return;
+    if (itemRef.current?.audioMode === "chapter-stream") {
+      setIsPlaying(false);
+      return;
+    }
     errorStreakRef.current += 1;
     if (errorStreakRef.current >= 5) {
       errorStreakRef.current = 0;
@@ -670,7 +887,6 @@ export function PlayerProvider({ children }) {
 
   const audioProps = (key) => ({
     preload: "auto",
-    volume,
     onVolumeChange: (event) => {
       if (key !== activeKeyRef.current) return;
       const actual = event.currentTarget.volume;
@@ -681,13 +897,142 @@ export function PlayerProvider({ children }) {
     },
     onTimeUpdate: (event) => {
       if (key !== activeKeyRef.current) return;
-      const current = event.currentTarget.currentTime;
+      const element = event.currentTarget;
+      const current = element.currentTime;
       setCurrentTime(current);
-      setPlaybackClock({ currentTime: current, at: performance.now(), playing: !event.currentTarget.paused, speed: event.currentTarget.playbackRate || speedRef.current });
+      setPlaybackClock({
+        currentTime: current,
+        at: performance.now(),
+        playing: !element.paused,
+        speed: element.playbackRate || speedRef.current,
+      });
+
+      const activeItem = itemRef.current;
+      if (activeItem?.audioMode === "chapter-stream") {
+        const ms = current * 1000;
+        const currentTrack = trackRef.current;
+
+        // Enforce single-ayah loop or memorization repeat bounds inside continuous surah stream
+        const rep = repeatConfigRef.current;
+        const inRepeat =
+          rep?.enabled &&
+          currentTrack?.kind === "quran" &&
+          Number(currentTrack.surahId) === Number(rep.surahId);
+        if (
+          (loopRef.current || inRepeat || !continuousRef.current) &&
+          typeof currentTrack?.endMs === "number" &&
+          currentTrack.endMs > 0 &&
+          ms >= currentTrack.endMs - 40 &&
+          Date.now() - streamBoundaryLockRef.current > 350
+        ) {
+          streamBoundaryLockRef.current = Date.now();
+          if (inRepeat) {
+            const outcome = advanceRepeatState(
+              {
+                currentAyah: Number(currentTrack.ayah),
+                ayahHit: repeatStateRef.current.ayahHit,
+                cycle: repeatStateRef.current.cycle,
+              },
+              rep
+            );
+            if (outcome.action === "stop") {
+              clearRepeat();
+              setIsPlaying(false);
+              return;
+            }
+            repeatStateRef.current = { ayahHit: outcome.nextAyahHit, cycle: outcome.nextCycle };
+            const targetIdx = (activeItem.parts || []).findIndex(
+              (p) => Number(p.ayah) === Number(outcome.nextAyah)
+            );
+            const targetMs =
+              outcome.action === "repeat_ayah"
+                ? Math.max(0, Number(currentTrack.startMs) || 0)
+                : Math.max(0, Number(activeItem.parts?.[targetIdx]?.startMs) || 0);
+            const applyJump = () => {
+              if (!isPlayingRef.current) return;
+              setRepeatStatus({
+                surahId: rep.surahId,
+                ayah: outcome.nextAyah,
+                ayahHit: outcome.nextAyahHit,
+                ayahRepeat: rep.ayahRepeat,
+                cycle: outcome.nextCycle,
+                rangeRepeat: rep.rangeRepeat,
+                waiting: false,
+              });
+              if (targetIdx >= 0) setPart(targetIdx);
+              element.currentTime = targetMs / 1000;
+              element.play().catch(() => {});
+            };
+            clearRepeatTimer();
+            if (outcome.pauseMs > 0) {
+              element.pause();
+              setRepeatStatus({
+                surahId: rep.surahId,
+                ayah: outcome.nextAyah,
+                ayahHit: outcome.nextAyahHit,
+                ayahRepeat: rep.ayahRepeat,
+                cycle: outcome.nextCycle,
+                rangeRepeat: rep.rangeRepeat,
+                waiting: true,
+              });
+              repeatPauseTimerRef.current = window.setTimeout(applyJump, outcome.pauseMs);
+            } else {
+              applyJump();
+            }
+            return;
+          }
+          if (loopRef.current) {
+            element.currentTime = Math.max(0, (Number(currentTrack.startMs) || 0) / 1000);
+            return;
+          }
+          if (!continuousRef.current) {
+            setIsPlaying(false);
+            return;
+          }
+        }
+
+        const ayahMatch = findAyahTimingAtMs(activeItem.ayahTimings, ms);
+        const wordMatch = findWordTimingAtMs(activeItem.wordTimings, ms);
+        const matchedAyahNum = ayahMatch?.ayah ?? currentTrack?.ayah ?? null;
+        const matchedWordIdx =
+          wordMatch && (!ayahMatch || wordMatch.ayah === ayahMatch.ayah) ? wordMatch.wordIndex : null;
+
+        setActiveTiming((prevTiming) => {
+          if (prevTiming?.ayah === matchedAyahNum && prevTiming?.wordIndex === matchedWordIdx) {
+            return prevTiming;
+          }
+          return { ayah: matchedAyahNum, wordIndex: matchedWordIdx };
+        });
+
+        if (ayahMatch && Number(ayahMatch.ayah) !== Number(currentTrack?.ayah)) {
+          const nextIdx = (activeItem.parts || []).findIndex(
+            (p) => Number(p.ayah) === Number(ayahMatch.ayah)
+          );
+          if (nextIdx >= 0 && nextIdx !== partRef.current) {
+            setPart(nextIdx);
+          }
+        }
+      } else {
+        setActiveTiming((prevTiming) => (prevTiming === null ? null : null));
+      }
     },
     onLoadedMetadata: (event) => {
       if (key !== activeKeyRef.current) return;
-      setDuration(event.currentTarget.duration || 0);
+      const element = event.currentTarget;
+      setDuration(element.duration || 0);
+      if (
+        itemRef.current?.audioMode === "chapter-stream" &&
+        pendingStreamSeekMsRef.current !== null
+      ) {
+        const targetSec = Math.max(0, pendingStreamSeekMsRef.current / 1000);
+        pendingStreamSeekMsRef.current = null;
+        try {
+          element.currentTime = targetSec;
+          setCurrentTime(targetSec);
+        } catch {
+          /* ignore */
+        }
+      }
     },
     onEnded: () => {
       if (key !== activeKeyRef.current) return;
@@ -711,6 +1056,7 @@ export function PlayerProvider({ children }) {
       duration,
       volume,
       audioError,
+      activeTiming,
       playbackClock,
       progress: duration > 0 ? currentTime / duration : 0,
       playQueue,
@@ -726,10 +1072,15 @@ export function PlayerProvider({ children }) {
       jumpTo,
       removeAt,
       seek,
+      seekToAyah,
       setLoop,
       setSpeed,
       setVolume,
       setSleepTimer,
+      repeatConfig,
+      repeatStatus,
+      setRepeatConfig,
+      clearRepeat,
     }),
     [
       queue,
@@ -745,6 +1096,7 @@ export function PlayerProvider({ children }) {
       duration,
       volume,
       audioError,
+      activeTiming,
       playbackClock,
       playQueue,
       playItem,
@@ -759,9 +1111,14 @@ export function PlayerProvider({ children }) {
       jumpTo,
       removeAt,
       seek,
+      seekToAyah,
       setSpeed,
       setVolume,
       setSleepTimer,
+      repeatConfig,
+      repeatStatus,
+      setRepeatConfig,
+      clearRepeat,
     ]
   );
 

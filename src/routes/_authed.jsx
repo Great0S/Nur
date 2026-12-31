@@ -1,15 +1,13 @@
 import { createFileRoute, Outlet, useRouterState } from "@tanstack/react-router";
-import { AuthGateError, requireSignedIn } from "@/components/auth/AuthGate";
 import AppShell from "@/components/AppShell";
 
+// Instant local-first mode: Saved & Local Hub routes open immediately without a login gate.
 export const Route = createFileRoute("/_authed")({
   ssr: false,
-  beforeLoad: requireSignedIn,
-  errorComponent: AuthGateError,
-  component: AuthedLayout,
+  component: LocalWorkspaceLayout,
 });
 
-function AuthedLayout() {
+function LocalWorkspaceLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
 
   return (

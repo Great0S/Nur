@@ -1,0 +1,79 @@
+/*
+ * One fixed printed Mushaf leaf.
+ * Outer dimensions reproduce the source HTML: 455x670 image + 10px padding.
+ * The page image itself already contains the calligraphy and ornament.
+ */
+.mushaf-page-shell {
+  width: min(100%, 475px);
+  margin-inline: auto;
+}
+
+.mushaf-page-leaf {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 475 / 690;
+  overflow: hidden;
+  background: transparent;
+}
+
+.mushaf-page-image-area {
+  position: absolute;
+  inset: 1.449275% 2.105263%; /* 10px top/bottom and left/right at 475x690 */
+  overflow: hidden;
+}
+
+.mushaf-page-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  user-select: none;
+  pointer-events: none;
+}
+
+.mushaf-ayah-hitbox {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  padding: 0;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mushaf-ayah-hitbox:hover {
+  background: rgb(195 160 85 / 13%);
+  border-color: rgb(153 119 49 / 38%);
+}
+
+.mushaf-ayah-hitbox.is-selected {
+  background: rgb(195 160 85 / 22%);
+  border-color: rgb(153 119 49 / 50%);
+}
+
+.mushaf-ayah-hitbox:focus-visible {
+  outline: 2px solid #276b52;
+  outline-offset: 1px;
+}
+
+.mushaf-ayah-hitbox.show-debug {
+  border: 1px dashed rgb(220 45 45 / 90%);
+  background: rgb(220 45 45 / 10%);
+}
+
+.mushaf-page-note {
+  max-width: 475px;
+  margin: 8px auto 0;
+  color: #887c68;
+  font: 12px/1.5 system-ui, sans-serif;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .mushaf-page-shell {
+    width: min(100%, 475px);
+  }
+}

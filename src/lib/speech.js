@@ -1,8 +1,10 @@
 // Unified Hadith speech engine:
 // 1) Optional open-source neural TTS endpoint (Piper / Coqui / Kokoro compatible)
 // 2) Device Web Speech API voice chosen in Settings (URI, rate, pitch)
-// Always falls back cleanly if a custom endpoint or voice is unavailable.
+// Always falls back cleanly if a custom endpoint times out or is unavailable.
+import { isValidTtsEndpoint } from "@/lib/audioMath";
 
+const TTS_TIMEOUT_MS = 8000;
 let currentAudio = null;
 
 export function listDeviceVoices() {
@@ -34,8 +36,9 @@ export function speak(text, lang = "ar-SA", onEnd, options = {}) {
   };
 
   // Optional open-source neural TTS endpoint (POST { text, lang, voice } -> audio blob).
-  if (endpoint && /^https?:\/\//i.test(endpoint.trim())) {
+  if (isValidTtsEndpoint(endpoint)) {
     const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), TTS_TIMEOUT_MS);
     fetch(endpoint.trim(), {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -47,9 +50,17 @@ export function speak(text, lang = "ar-SA", onEnd, options = {}) {
         return res.blob();
       })
       .then((blob) => {
+        window.clearTimeout(timeoutId);
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
-        currentAudio = { audio, url, abort: () => controller.abort() };
+        currentAudio = {
+          audio,
+          url,
+          abort: () => {
+            window.clearTimeout(timeoutId);
+            controller.abort();
+          },
+        };
         audio.onended = () => {
           URL.revokeObjectURL(url);
           currentAudio = null;
@@ -67,9 +78,15 @@ export function speak(text, lang = "ar-SA", onEnd, options = {}) {
         });
       })
       .catch(() => {
+        window.clearTimeout(timeoutId);
         speakWithBrowser(text, lang, voiceURI, rate, pitch, finish);
       });
-    currentAudio = { abort: () => controller.abort() };
+    currentAudio = {
+      abort: () => {
+        window.clearTimeout(timeoutId);
+        controller.abort();
+      },
+    };
     return true;
   }
 

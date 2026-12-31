@@ -1,22 +1,30 @@
 export const CALCULATION_METHODS = [
-  { id: 3, label: "Muslim World League" },
-  { id: 2, label: "Islamic Society of North America" },
-  { id: 13, label: "Diyanet İşleri (Turkey)" },
-  { id: 4, label: "Umm al-Qura, Makkah" },
-  { id: 5, label: "Egyptian General Authority" },
-  { id: 1, label: "University of Karachi" },
-  { id: 8, label: "Gulf Region" },
-  { id: 9, label: "Kuwait" },
-  { id: 10, label: "Qatar" },
-  { id: 11, label: "Singapore" },
-  { id: 12, label: "France (UOIF)" },
-  { id: 15, label: "Moonsighting Committee" },
-  { id: 16, label: "Dubai" },
-  { id: 17, label: "JAKIM (Malaysia)" },
-  { id: 20, label: "KEMENAG (Indonesia)" },
-  { id: 21, label: "Morocco" },
-  { id: 23, label: "Jordan" },
+  { id: 3, label: "Muslim World League", labelAr: "رابطة العالم الإسلامي" },
+  { id: 2, label: "Islamic Society of North America", labelAr: "الجمعية الإسلامية لأمريكا الشمالية (ISNA)" },
+  { id: 13, label: "Diyanet İşleri (Turkey)", labelAr: "رئاسة الشؤون الدينية التركية" },
+  { id: 4, label: "Umm al-Qura, Makkah", labelAr: "أم القرى، مكة المكرمة" },
+  { id: 5, label: "Egyptian General Authority", labelAr: "الهيئة المصرية العامة للمساحة" },
+  { id: 1, label: "University of Karachi", labelAr: "جامعة كراتشي" },
+  { id: 8, label: "Gulf Region", labelAr: "منطقة الخليج" },
+  { id: 9, label: "Kuwait", labelAr: "الكويت" },
+  { id: 10, label: "Qatar", labelAr: "قطر" },
+  { id: 11, label: "Singapore", labelAr: "سنغافورة (MUIS)" },
+  { id: 12, label: "France (UOIF)", labelAr: "فرنسا (UOIF)" },
+  { id: 15, label: "Moonsighting Committee", labelAr: "لجنة رؤية الهلال العالمية" },
+  { id: 16, label: "Dubai", labelAr: "دبي" },
+  { id: 17, label: "JAKIM (Malaysia)", labelAr: "جاكيم (ماليزيا)" },
+  { id: 20, label: "KEMENAG (Indonesia)", labelAr: "كيميناج (إندونيسيا)" },
+  { id: 21, label: "Morocco", labelAr: "المغرب" },
+  { id: 23, label: "Jordan", labelAr: "الأردن" },
 ];
+
+export function calculationMethodOptions(language = "ar") {
+  const isAr = language === "ar";
+  return CALCULATION_METHODS.map((method) => ({
+    value: method.id,
+    label: isAr ? method.labelAr : method.label,
+  }));
+}
 
 export const PRAYER_ORDER = ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"];
 
