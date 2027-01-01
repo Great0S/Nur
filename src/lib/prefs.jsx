@@ -44,8 +44,30 @@ export const DEFAULT_PREFS = {
   ttsCpuThreads: null,
   ttsSupertonicSteps: 8,
   ttsRtfLimit: 20,
+  ttsTinyVocaPitchShift: null,
+  ttsTinyVocaPitchRange: null,
   ttsAutoFallback: true,
   ttsAutoTashkeel: true,
+  ttsActiveDiacritizer: "libtashkeel", // "libtashkeel" | "mishkal" | "shakkala" | "shakkelha" | "catt" | "none"
+  ttsTashkeelTaskeen: "uncertain", // "uncertain" (libtashkeel -t default) | "always" | "off"
+  ttsTashkeelProb: 0.95, // 0.50 to 0.99 (libtashkeel -p default)
+  ttsTashkeelPreserveUserDiacritics: true,
+  ttsTashkeelMinRatio: 0.2, // minimum ratio to skip already-vocalized text
+  // Mishkal
+  ttsMishkalLevel: "full",
+  ttsMishkalWakf: true,
+  // Shakkala
+  ttsShakkalaMode: "v2",
+  ttsShakkalaSecondAnalysis: true,
+  // Shakkelha
+  ttsShakkelhaArchitecture: "bilstm",
+  ttsShakkelhaContextWindow: 5,
+  ttsShakkelhaCaseEnding: "predict",
+  // CATT
+  ttsCattVariant: "encoder-only",
+  ttsCattMaxLen: 256,
+  ttsCattTemperature: 1.0,
+  ttsCattConfidenceCutoff: 0.9,
   tasbeehTarget: 33,
   hapticsEnabled: true,
   celebrationsEnabled: true,

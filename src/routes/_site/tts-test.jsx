@@ -25,8 +25,12 @@ import {
   listTtsModels,
 } from "@/lib/tts/models";
 import {
+  OPTIONAL_FEMALE_VOICES,
+  TINY_VOCA_VARIATIONS,
+  formatTinyVocaVoiceId,
   formatVoiceKey,
   listVoicesForLang,
+  resolveTinyVocaVoiceParams,
 } from "@/lib/tts/voiceRegistry";
 import {
   normalizeForSpeechCopy,
@@ -79,6 +83,8 @@ function TtsTestPage() {
   const steps = normalizeSupertonicSteps(prefs.ttsSupertonicSteps);
   const rtfLimit = normalizeRtfLimit(prefs.ttsRtfLimit);
   const [speed, setSpeed] = useState(1);
+  const [tinyPitchShift, setTinyPitchShift] = useState(null);
+  const [tinyPitchRange, setTinyPitchRange] = useState(null);
   const [computeChanged, setComputeChanged] = useState(false);
 
   const [caps, setCaps] = useState(null);
@@ -122,6 +128,8 @@ function TtsTestPage() {
 
   const handleModelChange = (nextModelId) => {
     setModelId(nextModelId);
+    setTinyPitchShift(null);
+    setTinyPitchRange(null);
     const spec = TTS_MODELS[nextModelId];
     if (spec) {
       setVoiceId(spec.defaultVoiceId || "default");
@@ -149,6 +157,13 @@ function TtsTestPage() {
   const modelVoices = listVoicesForLang(lang, { includeFemale }).filter(
     (v) => v.modelId === modelId
   );
+  const tinyVocaParams =
+    modelId === "tiny-voca-ar-v2.1"
+      ? resolveTinyVocaVoiceParams(voiceId, {
+          pitchShiftSemitones: tinyPitchShift,
+          pitchRange: tinyPitchRange,
+        })
+      : null;
 
   const segPlan = splitQuranProtectedSegments(text);
   const speechOnlyPreview = segPlan.segments
@@ -267,6 +282,8 @@ function TtsTestPage() {
         voice: voiceKey,
         speed,
         steps: TTS_MODELS[modelId]?.engine === "supertonic" ? steps : null,
+        pitchShiftSemitones: tinyVocaParams?.pitchShiftSemitones ?? null,
+        pitchRange: tinyVocaParams?.pitchRange ?? null,
         preferredBackend,
         requestedThreads,
         signal: ctrl.signal,
@@ -416,7 +433,11 @@ function TtsTestPage() {
             <select
               id="tts-lab-voice"
               value={voiceId}
-              onChange={(e) => setVoiceId(e.target.value)}
+              onChange={(e) => {
+                setVoiceId(e.target.value);
+                setTinyPitchShift(null);
+                setTinyPitchRange(null);
+              }}
               className="mt-1.5 min-h-[44px] w-full rounded-lg border border-border/80 bg-background px-3 text-[13px]"
             >
               {modelVoices.map((v) => (
@@ -554,8 +575,25 @@ function TtsTestPage() {
                   onChange={(e) => update({ ttsAutoTashkeel: e.target.checked })}
                   className="h-4 w-4 accent-primary"
                 />
-                <span>Auto-tashkeel (libtashkeel)</span>
+                <span>Auto-tashkeel (in-memory)</span>
               </label>
+              <div className="mt-1">
+                <label className="block text-[11.5px] font-medium text-muted-foreground">
+                  {isAr ? "محرك التشكيل النشط" : "Diacritizer Engine"}
+                </label>
+                <select
+                  value={prefs.ttsActiveDiacritizer || "libtashkeel"}
+                  onChange={(e) => update({ ttsActiveDiacritizer: e.target.value })}
+                  className="mt-1 min-h-[36px] w-full rounded-md border border-border/80 bg-background px-2.5 text-[12px]"
+                >
+                  <option value="libtashkeel">Libtashkeel (4.8 MB ONNX)</option>
+                  <option value="mishkal">Mishkal (Rule-based)</option>
+                  <option value="shakkala">Shakkala (Bi-LSTM)</option>
+                  <option value="shakkelha">Shakkelha (Sliding Window)</option>
+                  <option value="catt">CATT (Transformer)</option>
+                  <option value="none">None (Raw text)</option>
+                </select>
+              </div>
               <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-foreground">
                 <input
                   type="checkbox"
@@ -563,8 +601,19 @@ function TtsTestPage() {
                   onChange={(e) => {
                     const checked = e.target.checked;
                     setIncludeFemale(checked);
-                    if (!checked && modelId === "nabra-7m-ar") {
-                      handleModelChange("supertonic-3-int8");
+                    if (!checked) {
+                      if (modelId === "nabra-7m-ar") {
+                        handleModelChange("supertonic-3-int8");
+                      } else if (
+                        modelId === "tiny-voca-ar-v2.1" &&
+                        OPTIONAL_FEMALE_VOICES.ar.some(
+                          (v) => v.modelId === modelId && v.voiceId === voiceId
+                        )
+                      ) {
+                        setVoiceId("am6");
+                        setTinyPitchShift(null);
+                        setTinyPitchRange(null);
+                      }
                     }
                   }}
                   className="h-4 w-4 accent-primary"
@@ -574,6 +623,101 @@ function TtsTestPage() {
             </div>
           ) : null}
         </div>
+
+        {/* Tiny-Voca v2.1 variations & live acoustic parameters */}
+        {tinyVocaParams ? (
+          <div className="mt-4 rounded-xl border border-border/70 bg-secondary/25 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[12.5px] font-medium text-foreground">
+                Tiny-Voca v2.1 Acoustic Variations ({tinyVocaParams.baseVoiceId})
+              </p>
+              {(tinyVocaParams.variationId !== "default" ||
+                tinyPitchShift !== null ||
+                tinyPitchRange !== null) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVoiceId(formatTinyVocaVoiceId(tinyVocaParams.baseVoiceId, "default"));
+                    setTinyPitchShift(null);
+                    setTinyPitchRange(null);
+                  }}
+                  className="min-h-[30px] rounded-md border border-border/80 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  Reset
+                </button>
+              ) : null}
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {TINY_VOCA_VARIATIONS.map((variation) => {
+                const active = tinyVocaParams.variationId === variation.id;
+                return (
+                  <button
+                    key={variation.id}
+                    type="button"
+                    onClick={() => {
+                      setVoiceId(formatTinyVocaVoiceId(tinyVocaParams.baseVoiceId, variation.id));
+                      setTinyPitchShift(null);
+                      setTinyPitchRange(null);
+                    }}
+                    className={cn(
+                      "min-h-[32px] rounded-lg border px-2.5 text-[11.5px] font-medium transition",
+                      active
+                        ? "border-gold/70 bg-gold-soft/35 text-foreground"
+                        : "border-border/75 bg-background text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {isAr ? variation.label.ar : variation.label.en}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="tts-lab-tiny-pitch-shift"
+                  className="flex items-center justify-between text-[12px] font-medium text-foreground"
+                >
+                  <span>Pitch Shift (semitones)</span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {tinyVocaParams.pitchShiftSemitones > 0 ? "+" : ""}
+                    {tinyVocaParams.pitchShiftSemitones.toFixed(1)} st
+                  </span>
+                </label>
+                <input
+                  id="tts-lab-tiny-pitch-shift"
+                  type="range"
+                  min="-6"
+                  max="6"
+                  step="0.5"
+                  value={tinyVocaParams.pitchShiftSemitones}
+                  onChange={(e) => setTinyPitchShift(Number(e.target.value))}
+                  className="mt-2 h-1.5 w-full cursor-pointer accent-[hsl(var(--primary))]"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="tts-lab-tiny-pitch-range"
+                  className="flex items-center justify-between text-[12px] font-medium text-foreground"
+                >
+                  <span>Intonation Range</span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {tinyVocaParams.pitchRange.toFixed(2)}×
+                  </span>
+                </label>
+                <input
+                  id="tts-lab-tiny-pitch-range"
+                  type="range"
+                  min="0.5"
+                  max="1.6"
+                  step="0.05"
+                  value={tinyVocaParams.pitchRange}
+                  onChange={(e) => setTinyPitchRange(Number(e.target.value))}
+                  className="mt-2 h-1.5 w-full cursor-pointer accent-[hsl(var(--primary))]"
+                />
+              </div>
+            </div>
+          </div>
+        ) : null}
 
         {/* Optional libtashkeel Arabic auto-diacritizer pack strip */}
         {lang === "ar" ? (

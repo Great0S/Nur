@@ -20,7 +20,7 @@ import { parseSupertonicStyle, synthesizeSupertonicChunk } from "./providers/sup
 import { synthesizeTinyVocaArabicChunk } from "./providers/tiny-voca-ar.js";
 import { synthesizePiperChunk } from "./providers/piper.js";
 import { synthesizeNabraChunk } from "./providers/nabra.js";
-import { diacritizeWithLibtashkeel } from "./providers/libtashkeel.js";
+import { diacritizeArabicText } from "./diacritizers/index.js";
 
 const ORT_VERSION = "1.31.1";
 const ORT_CDN_BASE = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
@@ -424,7 +424,10 @@ async function handleSynthesize(msg) {
     lang = "ar",
     speed = 1.0,
     steps = null,
+    pitchShiftSemitones = null,
+    pitchRange = null,
     useLibtashkeel = false,
+    tashkeelOptions = null,
     preferredBackend,
     requestedThreads,
   } = msg;
@@ -442,19 +445,26 @@ async function handleSynthesize(msg) {
   // Optional in-memory Arabic diacritic restoration (non-Quranic text only, skips if already diacritized)
   let effectiveText = String(text ?? "");
   let tashkeelApplied = false;
-  if (useLibtashkeel && lang === "ar") {
-    const lt = await ensureLibtashkeelLoaded(model.ort);
-    if (lt?.session) {
-      postEvent({ type: "progress", requestId, phase: "tashkeel" });
-      const res = await diacritizeWithLibtashkeel({
-        ort: lt.ort,
-        session: lt.session,
-        text: effectiveText,
-      });
-      if (res.applied && res.text) {
-        effectiveText = res.text;
-        tashkeelApplied = true;
-      }
+  const activeDiacritizer = msg.diacritizerEngine || "libtashkeel";
+  if (useLibtashkeel && lang === "ar" && activeDiacritizer !== "none") {
+    let ltSession = null;
+    let ltOrt = null;
+    if (activeDiacritizer === "libtashkeel") {
+      const lt = await ensureLibtashkeelLoaded(model.ort);
+      ltSession = lt?.session;
+      ltOrt = lt?.ort;
+    }
+    postEvent({ type: "progress", requestId, phase: "tashkeel" });
+    const res = await diacritizeArabicText({
+      text: effectiveText,
+      engine: activeDiacritizer,
+      options: msg.diacritizerOptions || tashkeelOptions || {},
+      ort: ltOrt,
+      session: ltSession,
+    });
+    if (res.applied && res.text) {
+      effectiveText = res.text;
+      tashkeelApplied = true;
     }
   }
 
@@ -527,6 +537,8 @@ async function handleSynthesize(msg) {
         voiceId: voiceId || modelSpec.defaultVoiceId || "am6",
         text: chunks[i],
         speed,
+        pitchShiftSemitones,
+        pitchRange,
         requestId,
         chunkIndex: i + 1,
         totalChunks: chunks.length,
@@ -585,6 +597,48 @@ self.onmessage = (event) => {
       await Promise.all([releaseCachedModel(), releaseCachedLibtashkeel()]);
       postEvent({ type: "disposed", requestId: msg.requestId });
     });
+    return;
+  }
+
+  if (msg.type === "diacritize") {
+    workerQueue = workerQueue
+      .then(async () => {
+        const engine = msg.engine || "libtashkeel";
+        let ltSession = null;
+        let ltOrt = null;
+        if (engine === "libtashkeel") {
+          const ort = await getOrt();
+          const lt = await ensureLibtashkeelLoaded(ort);
+          if (!lt?.session) {
+            throw new Error("libtashkeel model is not downloaded or failed to initialize.");
+          }
+          ltSession = lt.session;
+          ltOrt = lt.ort;
+        }
+        const res = await diacritizeArabicText({
+          text: msg.text,
+          engine,
+          options: msg.options || {},
+          ort: ltOrt,
+          session: ltSession,
+        });
+        postEvent({
+          type: "result",
+          requestId: msg.requestId,
+          text: res.text,
+          applied: res.applied,
+          options: res.options,
+          engine: res.engine || engine,
+        });
+      })
+      .catch((err) => {
+        postEvent({
+          type: "error",
+          requestId: msg.requestId,
+          aborted: err?.name === "AbortError",
+          error: err?.message || String(err),
+        });
+      });
     return;
   }
 

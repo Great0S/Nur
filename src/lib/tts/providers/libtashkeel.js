@@ -1,8 +1,10 @@
-// On-device Arabic diacritic restoration preprocessor using `mush42/libtashkeel`
-// (MIT / Apache-2.0, ~4.79 MB ONNX model).
-// Runs inside the existing ORT Web Worker ONLY on an in-memory copy of non-Quranic text
-// when the user has downloaded libtashkeel and enabled automatic tashkeel, and skips text
-// that is already adequately diacritized (preserving any user-supplied harakat via `diac_ids`).
+export const LIBTASHKEEL_DEFAULT_OPTIONS = {
+  taskeen: "uncertain", // "off" | "uncertain" | "always"
+  taskeenThreshold: 0.95, // 0.50 to 0.99 (matches CLI -p 0.95)
+  preserveUserDiacritics: true, // respects existing diacritics via diac_inputs hints
+  minRatio: 0.2, // threshold to skip already-vocalized text
+  maxChars: 360, // chunk split boundary
+};
 
 export const LIBTASHKEEL_INPUT_ID_MAP = {
   _: 0,
@@ -126,9 +128,6 @@ const NUMERALS = new Set([
 const ARABIC_LETTERS_RE = /[\u0621-\u064A]/g;
 const ARABIC_TASHKEEL_RE = /[\u064B-\u0652\u0670]/g;
 
-/**
- * Returns true if the text already has enough Arabic diacritics to pronounce reliably.
- */
 export function isArabicDiacritized(text, minRatio = 0.2) {
   const source = String(text ?? "");
   const letters = source.match(ARABIC_LETTERS_RE)?.length ?? 0;
@@ -137,11 +136,114 @@ export function isArabicDiacritized(text, minRatio = 0.2) {
   return marks / letters >= minRatio;
 }
 
+export function normalizeLibtashkeelOptions(raw = {}) {
+  const taskeen =
+    raw.taskeen === "off" || raw.taskeen === false
+      ? "off"
+      : raw.taskeen === "always"
+        ? "always"
+        : "uncertain";
+  const numThresh = Number(raw.taskeenThreshold ?? raw.prob);
+  const taskeenThreshold =
+    Number.isFinite(numThresh) && numThresh >= 0.5 && numThresh <= 0.99
+      ? Number(numThresh.toFixed(2))
+      : 0.95;
+  const preserveUserDiacritics = raw.preserveUserDiacritics !== false;
+  const numRatio = Number(raw.minRatio);
+  const minRatio =
+    Number.isFinite(numRatio) && numRatio >= 0 && numRatio <= 0.9
+      ? Number(numRatio.toFixed(2))
+      : 0.2;
+  const numChars = Number(raw.maxChars);
+  const maxChars =
+    Number.isFinite(numChars) && numChars >= 100 && numChars <= 1000
+      ? Math.round(numChars)
+      : 360;
+
+  return {
+    taskeen,
+    taskeenThreshold,
+    preserveUserDiacritics,
+    minRatio,
+    maxChars,
+  };
+}
+
+/**
+ * Returns true if cleanChars[index] is the last Arabic letter of a word
+ * (i.e. followed by whitespace, punctuation, numeral marker, or end of text).
+ */
+export function isCaseEndingLetter(cleanChars, index) {
+  const c = cleanChars[index];
+  if (!c || !ARABIC_LETTERS_RE.test(c)) return false;
+  if (index + 1 >= cleanChars.length) return true;
+  const next = cleanChars[index + 1];
+  if (next === " " || next === "\n" || next === "\t" || next === "#") return true;
+  if (/^[\p{P}\p{S}]$/u.test(next)) return true;
+  return false;
+}
+
+/**
+ * Applies libtashkeel Taskeen (Sukoon on case endings) logic.
+ * - "always": all word endings receive a Sukoon (14: \u0652).
+ * - "uncertain": word endings receive a Sukoon if the model's confidence is below threshold.
+ * - "off": leaves predicted grammatical case endings untouched.
+ */
+export function applyTaskeenToTargets(cleanChars, targetIds, logits = null, options = {}) {
+  const opts = normalizeLibtashkeelOptions(options);
+  if (opts.taskeen === "off") {
+    return targetIds;
+  }
+
+  const resolved = Array.from(targetIds);
+  const seqLength = cleanChars.length;
+  const sukoonId = 14; // Sukoon \u0652
+
+  for (let i = 0; i < seqLength; i += 1) {
+    if (!isCaseEndingLetter(cleanChars, i)) continue;
+
+    const char = cleanChars[i];
+    // Alif and Alif Maqsura (ا, ى) do not take sukoon
+    if (char === "ا" || char === "ى") continue;
+
+    if (opts.taskeen === "always") {
+      resolved[i] = sukoonId;
+      continue;
+    }
+
+    if (opts.taskeen === "uncertain") {
+      let isUncertain = true;
+      if (logits && logits.length >= (i + 1) * 15) {
+        const offset = i * 15;
+        let maxLogit = -Infinity;
+        for (let c = 0; c < 15; c += 1) {
+          const val = logits[offset + c];
+          if (val > maxLogit) maxLogit = val;
+        }
+        let sumExp = 0;
+        for (let c = 0; c < 15; c += 1) {
+          sumExp += Math.exp(logits[offset + c] - maxLogit);
+        }
+        const predClass = Number(targetIds[i]);
+        const predLogit = logits[offset + predClass] !== undefined ? logits[offset + predClass] : maxLogit;
+        const prob = Math.exp(predLogit - maxLogit) / (sumExp || 1);
+        isUncertain = prob < opts.taskeenThreshold;
+      }
+      if (isUncertain) {
+        resolved[i] = sukoonId;
+      }
+    }
+  }
+
+  return resolved;
+}
+
 /**
  * Extracts character & hint IDs matching `crates/core/src/lib.rs` in `mush42/libtashkeel`.
- * Existing user-supplied diacritics become hint IDs in `diac_ids` so they are respected.
+ * When `preserveUserDiacritics` is true (default), existing user harakat become hint IDs.
+ * When false, hints are cleared (hint ID 1: "") so the model diacritizes from scratch.
  */
-export function prepareLibtashkeelInputs(rawText) {
+export function prepareLibtashkeelInputs(rawText, { preserveUserDiacritics = true } = {}) {
   const source = String(rawText ?? "");
   const chars = Array.from(source);
   const validChars = [];
@@ -195,7 +297,9 @@ export function prepareLibtashkeelInputs(rawText) {
   const diacIds = new BigInt64Array(seqLength);
   for (let i = 0; i < seqLength; i += 1) {
     inputIds[i] = BigInt(LIBTASHKEEL_INPUT_ID_MAP[cleanChars[i]] ?? 0);
-    diacIds[i] = BigInt(LIBTASHKEEL_HINT_ID_MAP[normalizedHints[i]] ?? 1);
+    diacIds[i] = preserveUserDiacritics
+      ? BigInt(LIBTASHKEEL_HINT_ID_MAP[normalizedHints[i]] ?? 1)
+      : 1n; // hint ID 1 is empty (no user hint)
   }
 
   return {
@@ -211,14 +315,16 @@ export function prepareLibtashkeelInputs(rawText) {
 }
 
 /**
- * Reconstructs the Arabic string with model-predicted diacritics on an in-memory copy.
+ * Reconstructs the Arabic string with model-predicted diacritics on an in-memory copy,
+ * optionally applying Taskeen rules to case endings.
  */
-export function applyLibtashkeelTargets(prepared, targetIds) {
+export function applyLibtashkeelTargets(prepared, targetIds, logits = null, options = {}) {
+  const processedTargets = applyTaskeenToTargets(prepared.cleanChars, targetIds, logits, options);
   const { chars, keptFlags } = prepared;
   const padId = LIBTASHKEEL_INPUT_ID_MAP._;
   const predicted = [];
-  for (let i = 0; i < targetIds.length; i += 1) {
-    const id = Number(targetIds[i]);
+  for (let i = 0; i < processedTargets.length; i += 1) {
+    const id = Number(processedTargets[i]);
     if (id === padId) continue;
     predicted.push(LIBTASHKEEL_TARGET_ID_MAP[id] ?? "");
   }
@@ -237,17 +343,18 @@ export function applyLibtashkeelTargets(prepared, targetIds) {
   return out;
 }
 
-function splitIntoLibtashkeelChunks(text, maxChars = 360) {
+export function splitIntoLibtashkeelChunks(text, maxChars = 360) {
   const clean = String(text ?? "").trim();
   if (!clean) return [];
-  if (clean.length <= maxChars) return [clean];
+  const limit = Math.max(100, Math.min(1000, Number(maxChars) || 360));
+  if (clean.length <= limit) return [clean];
   const sentences = clean.split(/(?<=[.!?؟؛\n])\s+/).filter(Boolean);
   const chunks = [];
   let curr = "";
   for (const s of sentences) {
     if (!curr) {
       curr = s;
-    } else if (curr.length + 1 + s.length <= maxChars) {
+    } else if (curr.length + 1 + s.length <= limit) {
       curr = `${curr} ${s}`;
     } else {
       chunks.push(curr);
@@ -260,32 +367,45 @@ function splitIntoLibtashkeelChunks(text, maxChars = 360) {
 
 /**
  * Restores Arabic tashkeel using the downloaded `libtashkeel` ONNX session.
- * Skips text that is already sufficiently diacritized.
+ * Skips text that is already sufficiently diacritized according to `minRatio`.
+ * Supports full taskeen mode (-t), probability threshold (-p), and harakat preservation.
  */
-export async function diacritizeWithLibtashkeel({ ort, session, text, minRatio = 0.2 }) {
+export async function diacritizeWithLibtashkeel({
+  ort,
+  session,
+  text,
+  options = {},
+  minRatio = null,
+}) {
+  const opts = normalizeLibtashkeelOptions({
+    ...options,
+    ...(minRatio !== null && minRatio !== undefined ? { minRatio } : {}),
+  });
   const source = String(text ?? "");
-  if (!source.trim() || isArabicDiacritized(source, minRatio)) {
-    return { text: source, applied: false };
+  if (!source.trim() || isArabicDiacritized(source, opts.minRatio)) {
+    return { text: source, applied: false, options: opts };
   }
   if (!ort || !session) {
-    return { text: source, applied: false };
+    return { text: source, applied: false, options: opts };
   }
 
-  const parts = splitIntoLibtashkeelChunks(source, 360);
+  const parts = splitIntoLibtashkeelChunks(source, opts.maxChars);
   const outParts = [];
 
   for (const part of parts) {
-    const prepared = prepareLibtashkeelInputs(part);
+    const prepared = prepareLibtashkeelInputs(part, {
+      preserveUserDiacritics: opts.preserveUserDiacritics,
+    });
     if (prepared.seqLength === 0) {
       outParts.push(part);
       continue;
     }
 
-    const inputNames = session.inputNames || ["input_ids", "diac_ids", "input_length"];
+    const inputNames = session.inputNames || ["char_inputs", "diac_inputs", "input_lengths"];
     const feeds = {
-      [inputNames[0] || "input_ids"]: new ort.Tensor("int64", prepared.inputIds, [1, prepared.seqLength]),
-      [inputNames[1] || "diac_ids"]: new ort.Tensor("int64", prepared.diacIds, [1, prepared.seqLength]),
-      [inputNames[2] || "input_length"]: new ort.Tensor(
+      [inputNames[0] || "char_inputs"]: new ort.Tensor("int64", prepared.inputIds, [1, prepared.seqLength]),
+      [inputNames[1] || "diac_inputs"]: new ort.Tensor("int64", prepared.diacIds, [1, prepared.seqLength]),
+      [inputNames[2] || "input_lengths"]: new ort.Tensor(
         "int64",
         BigInt64Array.from([BigInt(prepared.seqLength)]),
         [1]
@@ -293,12 +413,24 @@ export async function diacritizeWithLibtashkeel({ ort, session, text, minRatio =
     };
 
     const outputs = await session.run(feeds);
-    const outName = session.outputNames?.[0] || Object.keys(outputs)[0];
-    const targetData = outputs[outName]?.data;
-    const restored = targetData ? applyLibtashkeelTargets(prepared, targetData) : part;
+    const predTensor =
+      outputs.predictions || outputs[session.outputNames?.[0]] || Object.values(outputs)[0];
+    const logitsTensor = outputs.logits || outputs[session.outputNames?.[1]];
+    const targetData = predTensor?.data;
+    const logitsData = logitsTensor?.data;
+
+    const restored = targetData
+      ? applyLibtashkeelTargets(prepared, targetData, logitsData, opts)
+      : part;
+
     for (const t of Object.values(outputs)) t?.dispose?.();
     outParts.push(restored);
   }
 
-  return { text: outParts.join(" "), applied: true };
+  return {
+    text: outParts.join(" "),
+    applied: true,
+    options: opts,
+    chunkCount: parts.length,
+  };
 }

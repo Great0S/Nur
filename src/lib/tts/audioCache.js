@@ -66,6 +66,9 @@ export function buildAudioCacheKey({
   speed = 1,
   speedBakedIntoAudio = false,
   steps = null,
+  pitchShiftSemitones = null,
+  pitchRange = null,
+  diacritizationMeta = false,
   diacritizedByLibtashkeel = false,
 }) {
   const shortLang = String(lang || "ar").toLowerCase().startsWith("ar") ? "ar" : "en";
@@ -77,11 +80,27 @@ export function buildAudioCacheKey({
     `pv=${preprocessingVersion || "1.0.0"}`,
     `th=${fastHashHex(normalizedText || "")}`,
   ];
-  if (diacritizedByLibtashkeel) {
-    parts.push("tk=lt1");
+  const meta = diacritizationMeta !== false ? diacritizationMeta : diacritizedByLibtashkeel;
+  if (meta) {
+    if (typeof meta === "object" && meta !== null) {
+      const engine = meta.engine || "libtashkeel";
+      const optsStr = Object.entries(meta)
+        .filter(([k]) => k !== "engine")
+        .map(([k, v]) => `${k}=${String(v)}`)
+        .join("_");
+      parts.push(`diac=${engine}_${optsStr}`);
+    } else {
+      parts.push("diac=libtashkeel");
+    }
   }
   if (typeof steps === "number" && Number.isFinite(steps) && steps > 0) {
     parts.push(`st=${Math.round(steps)}`);
+  }
+  if (typeof pitchShiftSemitones === "number" && Number.isFinite(pitchShiftSemitones) && pitchShiftSemitones !== 0) {
+    parts.push(`ps=${pitchShiftSemitones.toFixed(1)}`);
+  }
+  if (typeof pitchRange === "number" && Number.isFinite(pitchRange) && Math.abs(pitchRange - 1) > 0.001) {
+    parts.push(`pr=${pitchRange.toFixed(2)}`);
   }
   if (speedBakedIntoAudio) {
     parts.push(`spd=${Number(speed || 1).toFixed(2)}`);

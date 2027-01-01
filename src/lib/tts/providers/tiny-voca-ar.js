@@ -2,7 +2,7 @@
 // Runs strictly in rule-based MANUAL mode: preserves every caller-supplied tashkeel mark,
 // shadda, tanwin, hamza, and dagger alif without inventing diacritics.
 // Outputs 24 kHz mono audio directly from the 21.4 MB ONNX graph.
-import { resolveTinyVocaVoiceIndex } from "../voiceRegistry.js";
+import { resolveTinyVocaVoiceParams } from "../voiceRegistry.js";
 
 const FATHA = "\u064E";
 const DAMMA = "\u064F";
@@ -541,8 +541,9 @@ export async function synthesizeTinyVocaArabicChunk({
   voiceId = "am6",
   text,
   speed = 1.0,
-  pitchShift = 0.0,
-  pitchRange = 1.0,
+  pitchShift = null,
+  pitchShiftSemitones = null,
+  pitchRange = null,
   requestId,
   chunkIndex = 1,
   totalChunks = 1,
@@ -556,7 +557,15 @@ export async function synthesizeTinyVocaArabicChunk({
   const len = Math.min(ph.ids.length, maxTokens);
   const idsSlice = len === ph.ids.length ? ph.ids : ph.ids.subarray(0, len);
   const stressSlice = len === ph.stress.length ? ph.stress : ph.stress.subarray(0, len);
-  const voiceIdx = resolveTinyVocaVoiceIndex(voiceId);
+  const resolved = resolveTinyVocaVoiceParams(voiceId, {
+    pitchShiftSemitones,
+    pitchRange,
+  });
+  const effectivePitchShift =
+    pitchShift !== null && pitchShift !== undefined
+      ? Number(pitchShift) || 0
+      : resolved.pitchShiftLogF0;
+  const effectivePitchRange = resolved.pitchRange;
   const safeSpeed = Math.max(0.5, Math.min(2.0, Number(speed) || 1.0));
 
   onProgress?.({
@@ -571,10 +580,10 @@ export async function synthesizeTinyVocaArabicChunk({
 
   const tokensTensor = new ort.Tensor("int64", idsSlice, [1, len]);
   const stressTensor = new ort.Tensor("int64", stressSlice, [1, len]);
-  const voiceTensor = new ort.Tensor("int64", BigInt64Array.from([BigInt(voiceIdx)]), [1]);
+  const voiceTensor = new ort.Tensor("int64", BigInt64Array.from([BigInt(resolved.voiceIndex)]), [1]);
   const speedTensor = new ort.Tensor("float32", Float32Array.from([safeSpeed]), [1]);
-  const pitchShiftTensor = new ort.Tensor("float32", Float32Array.from([pitchShift]), [1]);
-  const pitchRangeTensor = new ort.Tensor("float32", Float32Array.from([pitchRange]), [1]);
+  const pitchShiftTensor = new ort.Tensor("float32", Float32Array.from([effectivePitchShift]), [1]);
+  const pitchRangeTensor = new ort.Tensor("float32", Float32Array.from([effectivePitchRange]), [1]);
 
   let out = null;
   try {

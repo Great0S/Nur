@@ -78,7 +78,13 @@ export function synthesizeWithWorker({
   text,
   speed = 1,
   steps = null,
+  pitchShiftSemitones = null,
+  pitchRange = null,
   useLibtashkeel = false,
+  tashkeelOptions = null,
+  useDiacritizer = false,
+  diacritizerEngine = "libtashkeel",
+  diacritizerOptions = null,
   preferredBackend = null,
   requestedThreads = null,
   onProgress,
@@ -142,7 +148,11 @@ export function synthesizeWithWorker({
       text,
       speed,
       steps: resolvedSteps,
-      useLibtashkeel: Boolean(useLibtashkeel),
+      pitchShiftSemitones,
+      pitchRange,
+      useLibtashkeel: Boolean(useLibtashkeel || useDiacritizer),
+      diacritizerEngine: diacritizerEngine || "libtashkeel",
+      diacritizerOptions: diacritizerOptions || tashkeelOptions || null,
       preferredBackend: resolvedBackend,
       requestedThreads: resolvedThreads,
     });
@@ -253,4 +263,48 @@ export function disposeTtsWorker() {
   pending.clear();
   workerInstance.terminate();
   workerInstance = null;
+}
+
+export function testArabicDiacritization({ text, engine = "libtashkeel", options = {}, force = true, signal }) {
+  const worker = ensureWorker();
+  const requestId = `req-diac-${Date.now()}-${requestSeq++}`;
+
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      worker.postMessage({ type: "cancel", requestId });
+      pending.delete(requestId);
+      reject(new DOMException("Diacritization cancelled", "AbortError"));
+    };
+
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+
+    pending.set(requestId, {
+      resolve: (res) => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(res);
+      },
+      reject: (err) => {
+        signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    });
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    worker.postMessage({
+      type: "diacritize",
+      requestId,
+      text,
+      engine,
+      options,
+      force: Boolean(force),
+    });
+  });
+}
+
+export function testLibtashkeelDiacritization(args) {
+  return testArabicDiacritization({ ...args, engine: "libtashkeel" });
 }

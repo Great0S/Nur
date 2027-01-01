@@ -83,7 +83,9 @@
       "license": "Apache-2.0",
       "totalBytes": 21375667,
       "langs": ["ar"],
-      "maleVoices": ["am6", "sm3", "nm2", "pm2"]
+      "maleVoices": ["am6", "sm3", "nm2", "pm2"],
+      "optionalFemaleVoices": ["a000", "sf1", "nf2", "pf4"],
+      "variations": ["default", "deep", "steady", "expressive", "bright"]
     },
     "nabra-7m-ar": {
       "repo": "oddadmix/Nabra-7M-Distill-ONNX",

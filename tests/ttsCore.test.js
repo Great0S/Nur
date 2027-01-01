@@ -16,11 +16,17 @@ import {
   ARABIC_VOICES,
   ENGLISH_VOICES,
   OPTIONAL_FEMALE_VOICES,
+  TINY_VOCA_MALE_STYLES,
+  TINY_VOCA_OPTIONAL_FEMALE_STYLES,
+  TINY_VOCA_VARIATIONS,
+  formatTinyVocaVoiceId,
   formatVoiceKey,
   listVoicesForLang,
   migrateLegacyVoiceKey,
   parseVoiceKey,
   resolveTinyVocaVoiceIndex,
+  resolveTinyVocaVoiceParams,
+  splitTinyVocaVoiceId,
 } from "../src/lib/tts/voiceRegistry.js";
 import {
   encodeSupertonicIds,
@@ -142,10 +148,48 @@ test("male-first voice registry migrates tiny-voca-en and isolates female voices
     migrated: true,
   });
   assert.equal(formatVoiceKey("supertonic-3-int8", "M4"), "supertonic-3-int8:M4");
+
+  const tinyMaleAr = arPrimary.filter((v) => v.modelId === "tiny-voca-ar-v2.1");
+  const tinyFemaleAr = OPTIONAL_FEMALE_VOICES.ar.filter((v) => v.modelId === "tiny-voca-ar-v2.1");
+  assert.equal(tinyMaleAr.length, TINY_VOCA_MALE_STYLES.length * TINY_VOCA_VARIATIONS.length);
+  assert.equal(tinyFemaleAr.length, TINY_VOCA_OPTIONAL_FEMALE_STYLES.length * TINY_VOCA_VARIATIONS.length);
+  assert.ok(TINY_VOCA_MALE_STYLES.every((s) => tinyMaleAr.some((v) => v.voiceId === s.id)));
+  assert.ok(TINY_VOCA_OPTIONAL_FEMALE_STYLES.every((s) => tinyFemaleAr.some((v) => v.voiceId === s.id)));
+
+  assert.equal(resolveTinyVocaVoiceIndex("a000"), 0);
   assert.equal(resolveTinyVocaVoiceIndex("am6"), 1);
-  assert.equal(resolveTinyVocaVoiceIndex("sm3"), 5);
+  assert.equal(resolveTinyVocaVoiceIndex("nf2"), 2);
   assert.equal(resolveTinyVocaVoiceIndex("nm2"), 3);
+  assert.equal(resolveTinyVocaVoiceIndex("sf1"), 4);
+  assert.equal(resolveTinyVocaVoiceIndex("sm3"), 5);
+  assert.equal(resolveTinyVocaVoiceIndex("pf4"), 6);
   assert.equal(resolveTinyVocaVoiceIndex("pm2"), 7);
+  assert.equal(resolveTinyVocaVoiceIndex("sm3~deep"), 5);
+
+  assert.deepEqual(splitTinyVocaVoiceId("pf4~expressive"), {
+    baseVoiceId: "pf4",
+    variationId: "expressive",
+  });
+  assert.equal(formatTinyVocaVoiceId("am6", "default"), "am6");
+  assert.equal(formatTinyVocaVoiceId("am6~deep", "bright"), "am6~bright");
+
+  const resolvedDeep = resolveTinyVocaVoiceParams("sm3~deep");
+  assert.deepEqual(resolvedDeep, {
+    baseVoiceId: "sm3",
+    voiceIndex: 5,
+    variationId: "deep",
+    pitchShiftSemitones: -2.5,
+    pitchShiftLogF0: -0.145,
+    pitchRange: 0.9,
+  });
+
+  const resolvedClamped = resolveTinyVocaVoiceParams("nf2", {
+    pitchShiftSemitones: -12,
+    pitchRange: 3.0,
+  });
+  assert.equal(resolvedClamped.voiceIndex, 2);
+  assert.equal(resolvedClamped.pitchShiftSemitones, -6);
+  assert.equal(resolvedClamped.pitchRange, 1.6);
 });
 
 test("Supertonic text preprocessing preserves tashkeel and maps unindexed Arabic chars safely", () => {
@@ -209,7 +253,7 @@ test("libtashkeel input/hint builder preserves partial harakat and skips already
   mockTargets[0] = 7;
   mockTargets[1] = 14;
   mockTargets[2] = 7;
-  const restored = applyLibtashkeelTargets(prepared, mockTargets);
+  const restored = applyLibtashkeelTargets(prepared, mockTargets, null, { taskeen: "off" });
   assert.equal(restored, "بِسْمِ الله ABC 12");
 });
 
@@ -294,6 +338,22 @@ test("audio cache key isolates model, voice, language, speed (when baked), steps
     buildAudioCacheKey({ ...base, speed: 1.0 }),
     buildAudioCacheKey({ ...base, speed: 1.25 })
   );
+  assert.notEqual(
+    buildAudioCacheKey({
+      ...base,
+      modelId: "tiny-voca-ar-v2.1",
+      voice: "tiny-voca-ar-v2.1:am6",
+      pitchShiftSemitones: 0,
+      pitchRange: 1.0,
+    }),
+    buildAudioCacheKey({
+      ...base,
+      modelId: "tiny-voca-ar-v2.1",
+      voice: "tiny-voca-ar-v2.1:am6",
+      pitchShiftSemitones: -2.5,
+      pitchRange: 0.9,
+    })
+  );
 });
 
 test("compute policy validates Supertonic steps, threads, arena, backend, and RTF gating", () => {
@@ -352,6 +412,9 @@ test("SHA-256 helper, public/models/manifest.json, and 3arab-TTS Colab notebook 
   assert.equal(manifest.models["piper-en-norman"]?.totalBytes, 63536347);
   assert.ok(manifest.models["piper-en-northern"]?.license?.includes("CC-BY-SA-4.0"));
   assert.equal(manifest.models["tiny-voca-ar-v2.1"]?.license, "Apache-2.0");
+  assert.deepEqual(manifest.models["tiny-voca-ar-v2.1"]?.maleVoices, ["am6", "sm3", "nm2", "pm2"]);
+  assert.deepEqual(manifest.models["tiny-voca-ar-v2.1"]?.optionalFemaleVoices, ["a000", "sf1", "nf2", "pf4"]);
+  assert.deepEqual(manifest.models["tiny-voca-ar-v2.1"]?.variations, ["default", "deep", "steady", "expressive", "bright"]);
   assert.ok(manifest.models["nabra-7m-ar"]?.license?.includes("Apache-2.0"));
   assert.equal(manifest.models["libtashkeel-v1"]?.license, "MIT / Apache-2.0");
   assert.equal(manifest.models["tiny-voca-en"], undefined);
@@ -366,4 +429,35 @@ test("SHA-256 helper, public/models/manifest.json, and 3arab-TTS Colab notebook 
   assert.ok(fullSrc.includes("apply_rotary_emb_real"));
   assert.ok(fullSrc.includes("rf_step.onnx"));
   assert.ok(fullSrc.includes("dacvae_decoder.onnx"));
+});
+
+test("multi-engine Arabic diacritizers (mishkal, shakkala, shakkelha, catt) process text correctly", async () => {
+  const { diacritizeWithMishkal } = await import("../src/lib/tts/diacritizers/mishkal.js");
+  const { diacritizeWithShakkala } = await import("../src/lib/tts/diacritizers/shakkala.js");
+  const { diacritizeWithShakkelha } = await import("../src/lib/tts/diacritizers/shakkelha.js");
+  const { diacritizeWithCatt } = await import("../src/lib/tts/diacritizers/catt.js");
+  const { diacritizeArabicText, DIACRITIZER_ENGINES } = await import("../src/lib/tts/diacritizers/index.js");
+
+  assert.ok(DIACRITIZER_ENGINES.mishkal);
+  assert.ok(DIACRITIZER_ENGINES.shakkala);
+  assert.ok(DIACRITIZER_ENGINES.shakkelha);
+  assert.ok(DIACRITIZER_ENGINES.catt);
+
+  const sample = "السلام عليكم ورحمة الله";
+  const mRes = diacritizeWithMishkal(sample);
+  assert.equal(mRes.applied, true);
+  assert.ok(mRes.text.length > 0);
+
+  const sRes = diacritizeWithShakkala(sample);
+  assert.equal(sRes.applied, true);
+
+  const skRes = diacritizeWithShakkelha(sample);
+  assert.equal(skRes.applied, true);
+
+  const cRes = diacritizeWithCatt(sample);
+  assert.equal(cRes.applied, true);
+
+  const routerRes = await diacritizeArabicText({ text: sample, engine: "mishkal" });
+  assert.equal(routerRes.engine, "mishkal");
+  assert.equal(routerRes.applied, true);
 });

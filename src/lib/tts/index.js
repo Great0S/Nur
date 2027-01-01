@@ -8,13 +8,21 @@
 // - Never mutate original religious text; normalize/diacritize only an in-memory copy.
 // - Never silently swap voices without caller opt-in.
 import { getTtsModel } from "./models.js";
-import { parseVoiceKey, formatVoiceKey } from "./voiceRegistry.js";
+import {
+  formatVoiceKey,
+  parseVoiceKey,
+  resolveTinyVocaVoiceParams,
+} from "./voiceRegistry.js";
 import {
   PREPROCESSING_VERSION,
   normalizeForSpeechCopy,
   splitQuranProtectedSegments,
 } from "./normalize.js";
-import { isArabicDiacritized } from "./providers/libtashkeel.js";
+import { isArabicDiacritized, normalizeLibtashkeelOptions } from "./providers/libtashkeel.js";
+import { normalizeMishkalOptions } from "./diacritizers/mishkal.js";
+import { normalizeShakkalaOptions } from "./diacritizers/shakkala.js";
+import { normalizeShakkelhaOptions } from "./diacritizers/shakkelha.js";
+import { normalizeCattOptions } from "./diacritizers/catt.js";
 import { buildAudioCacheKey, getCachedAudioClip, putCachedAudioClip } from "./audioCache.js";
 import { getModelDownloadState } from "./modelStore.js";
 import { getModelGating } from "./gating.js";
@@ -80,7 +88,10 @@ export async function synthesize({
   voice,
   speed = 1,
   steps = null,
+  pitchShiftSemitones = null,
+  pitchRange = null,
   autoTashkeel = null,
+  tashkeelOptions = null,
   isQuran = false,
   preferredBackend = null,
   requestedThreads = null,
@@ -189,16 +200,81 @@ export async function synthesize({
       ? normalizeSupertonicSteps(steps ?? stored.ttsSupertonicSteps)
       : null;
 
-  // Check optional libtashkeel auto-diacritizer (non-Quranic Arabic text lacking diacritics)
-  const wantAutoTashkeel =
-    shortLang === "ar" &&
-    (autoTashkeel ?? (stored.ttsAutoTashkeel !== false)) &&
-    !isArabicDiacritized(normalizedText);
-  let willUseLibtashkeel = false;
-  if (wantAutoTashkeel) {
-    const ltState = await getModelDownloadState("libtashkeel-v1");
-    willUseLibtashkeel = ltState.status === "ready";
+  const tinyVocaParams =
+    modelSpec.engine === "tiny-voca-ar"
+      ? resolveTinyVocaVoiceParams(voiceId, {
+          pitchShiftSemitones: pitchShiftSemitones ?? stored.ttsTinyVocaPitchShift ?? null,
+          pitchRange: pitchRange ?? stored.ttsTinyVocaPitchRange ?? null,
+        })
+      : null;
+
+  // Check active Arabic diacritization engine (libtashkeel, mishkal, shakkala, shakkelha, catt, none)
+  const activeDiacritizer = stored.ttsActiveDiacritizer || "libtashkeel";
+  let resolvedDiacritizerOptions = {};
+  if (activeDiacritizer === "libtashkeel") {
+    resolvedDiacritizerOptions = normalizeLibtashkeelOptions({
+      taskeen: stored.ttsTashkeelTaskeen,
+      taskeenThreshold: stored.ttsTashkeelProb,
+      preserveUserDiacritics: stored.ttsTashkeelPreserveUserDiacritics,
+      minRatio: stored.ttsTashkeelMinRatio,
+      maxChars: stored.ttsTashkeelMaxChars,
+      ...(tashkeelOptions || {}),
+    });
+  } else if (activeDiacritizer === "mishkal") {
+    resolvedDiacritizerOptions = normalizeMishkalOptions({
+      level: stored.ttsMishkalLevel,
+      wakf: stored.ttsMishkalWakf,
+      preserveUserDiacritics: stored.ttsMishkalPreserveUserDiacritics,
+      minRatio: stored.ttsMishkalMinRatio ?? 0.2,
+      ...(tashkeelOptions || {}),
+    });
+  } else if (activeDiacritizer === "shakkala") {
+    resolvedDiacritizerOptions = normalizeShakkalaOptions({
+      mode: stored.ttsShakkalaMode,
+      secondAnalysis: stored.ttsShakkalaSecondAnalysis,
+      taskeen: stored.ttsShakkalaTaskeen,
+      minRatio: stored.ttsShakkalaMinRatio ?? 0.2,
+      ...(tashkeelOptions || {}),
+    });
+  } else if (activeDiacritizer === "shakkelha") {
+    resolvedDiacritizerOptions = normalizeShakkelhaOptions({
+      architecture: stored.ttsShakkelhaArchitecture,
+      contextWindow: stored.ttsShakkelhaContextWindow,
+      caseEnding: stored.ttsShakkelhaCaseEnding,
+      minRatio: stored.ttsShakkelhaMinRatio ?? 0.2,
+      ...(tashkeelOptions || {}),
+    });
+  } else if (activeDiacritizer === "catt") {
+    resolvedDiacritizerOptions = normalizeCattOptions({
+      variant: stored.ttsCattVariant,
+      maxLen: stored.ttsCattMaxLen,
+      temperature: stored.ttsCattTemperature,
+      confidenceCutoff: stored.ttsCattConfidenceCutoff,
+      minRatio: stored.ttsCattMinRatio ?? 0.2,
+      ...(tashkeelOptions || {}),
+    });
   }
+
+  const minRatioVal = resolvedDiacritizerOptions.minRatio ?? 0.2;
+  const wantAutoDiacritize =
+    shortLang === "ar" &&
+    activeDiacritizer !== "none" &&
+    (autoTashkeel ?? (stored.ttsAutoTashkeel !== false)) &&
+    !isArabicDiacritized(normalizedText, minRatioVal);
+
+  let activeDiacritizerReady = false;
+  if (wantAutoDiacritize) {
+    if (activeDiacritizer === "libtashkeel") {
+      const ltState = await getModelDownloadState("libtashkeel-v1");
+      activeDiacritizerReady = ltState.status === "ready";
+    } else {
+      activeDiacritizerReady = true; // Code-based engines (mishkal, shakkala, shakkelha, catt) are 100% in-memory
+    }
+  }
+
+  const diacritizationMeta = activeDiacritizerReady
+    ? { engine: activeDiacritizer, ...resolvedDiacritizerOptions }
+    : false;
 
   // 2. Persistent audio clip cache lookup
   const cacheKey = buildAudioCacheKey({
@@ -211,7 +287,9 @@ export async function synthesize({
     speed: safeSpeed,
     speedBakedIntoAudio: Boolean(modelSpec.speedBakedIntoAudio),
     steps: effectiveSteps,
-    diacritizedByLibtashkeel: willUseLibtashkeel,
+    pitchShiftSemitones: tinyVocaParams?.pitchShiftSemitones ?? null,
+    pitchRange: tinyVocaParams?.pitchRange ?? null,
+    diacritizationMeta,
   });
 
   const cached = await getCachedAudioClip(cacheKey);
@@ -230,7 +308,7 @@ export async function synthesize({
       rtf: 0,
       backend: "cache",
       steps: effectiveSteps,
-      tashkeelApplied: willUseLibtashkeel,
+      tashkeelApplied: activeDiacritizerReady,
       diacritizedText: null,
       playbackRate: modelSpec.speedBakedIntoAudio ? 1 : safeSpeed,
       hasQuotedQuran: segPlan.hasQuran,
@@ -246,7 +324,11 @@ export async function synthesize({
     text: normalizedText,
     speed: modelSpec.speedBakedIntoAudio ? safeSpeed : 1,
     steps: effectiveSteps,
-    useLibtashkeel: willUseLibtashkeel,
+    pitchShiftSemitones: tinyVocaParams?.pitchShiftSemitones ?? null,
+    pitchRange: tinyVocaParams?.pitchRange ?? null,
+    useDiacritizer: activeDiacritizerReady,
+    diacritizerEngine: activeDiacritizer,
+    diacritizerOptions: activeDiacritizerReady ? resolvedDiacritizerOptions : null,
     preferredBackend: preferredBackend ?? stored.ttsBackend ?? "auto",
     requestedThreads: requestedThreads ?? stored.ttsCpuThreads ?? null,
     onProgress,
@@ -349,6 +431,11 @@ export function startNarration({
   lang,
   voice,
   speed,
+  steps = null,
+  pitchShiftSemitones = null,
+  pitchRange = null,
+  autoTashkeel = null,
+  tashkeelOptions = null,
   isQuran = false,
   hadithMeta = null,
   voiceURI = "",
@@ -462,6 +549,11 @@ export function startNarration({
                 lang: shortLang,
                 voice,
                 speed,
+                steps,
+                pitchShiftSemitones,
+                pitchRange,
+                autoTashkeel,
+                tashkeelOptions,
                 onProgress: (p) => onProgress?.({ ...p, sentenceIndex: idx + 1, totalSentences: sentences.length }),
                 signal: sig,
               });

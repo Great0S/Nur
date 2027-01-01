@@ -3,11 +3,15 @@ import { Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
   Download,
   HardDrive,
   Play,
   RefreshCw,
+  Sliders,
+  Sparkles,
   Square,
   Trash2,
   Volume2,
@@ -28,10 +32,14 @@ import {
   listTtsModels,
 } from "@/lib/tts/models";
 import {
+  OPTIONAL_FEMALE_VOICES,
+  TINY_VOCA_VARIATIONS,
+  formatTinyVocaVoiceId,
   formatVoiceKey,
   getVoiceEntry,
   listVoicesForLang,
   parseVoiceKey,
+  resolveTinyVocaVoiceParams,
 } from "@/lib/tts/voiceRegistry";
 import {
   deleteModel,
@@ -53,7 +61,8 @@ import {
   probeDeviceCapabilities,
   resetModelGating,
 } from "@/lib/tts/gating";
-import { benchmarkVoice } from "@/lib/tts/workerClient";
+import { benchmarkVoice, testArabicDiacritization } from "@/lib/tts/workerClient";
+import { DIACRITIZER_ENGINES } from "@/lib/tts/diacritizers/registry";
 import { listSystemVoices } from "@/lib/tts/systemFallback";
 import { speak, stopSpeaking } from "@/lib/speech";
 import {
@@ -85,6 +94,12 @@ export default function HadithVoiceSection() {
   const [testingLang, setTestingLang] = useState(null);
   const [benchModelId, setBenchModelId] = useState(null);
   const [computeChanged, setComputeChanged] = useState(false);
+  const [showTashkeelOptions, setShowTashkeelOptions] = useState(false);
+  const [testTashkeelInput, setTestTashkeelInput] = useState(
+    "إنما الأعمال بالنيات، وإنما لكل امرئ ما نوى."
+  );
+  const [tashkeelTestResult, setTashkeelTestResult] = useState(null);
+  const [testingTashkeel, setTestingTashkeel] = useState(false);
 
   const abortRef = useRef(null);
   const previewAudioRef = useRef(null);
@@ -142,6 +157,20 @@ export default function HadithVoiceSection() {
   const parsedEn = parseVoiceKey(prefs.ttsVoiceEn || DEFAULT_VOICE_KEY);
   const selectedAr = formatVoiceKey(parsedAr.modelId, parsedAr.voiceId);
   const selectedEn = formatVoiceKey(parsedEn.modelId, parsedEn.voiceId);
+  const tinyVocaParams =
+    parsedAr.modelId === "tiny-voca-ar-v2.1"
+      ? resolveTinyVocaVoiceParams(parsedAr.voiceId, {
+          pitchShiftSemitones: prefs.ttsTinyVocaPitchShift ?? null,
+          pitchRange: prefs.ttsTinyVocaPitchRange ?? null,
+        })
+      : null;
+
+  useEffect(() => {
+    if (OPTIONAL_FEMALE_VOICES.ar.some((v) => v.key === selectedAr)) {
+      setShowOptionalFemale(true);
+    }
+  }, [selectedAr]);
+
   const selectedBackend = normalizeBackendPreference(prefs.ttsBackend);
   const selectedSteps = normalizeSupertonicSteps(prefs.ttsSupertonicSteps);
   const selectedRtfLimit = normalizeRtfLimit(prefs.ttsRtfLimit);
@@ -332,6 +361,72 @@ export default function HadithVoiceSection() {
     );
   };
 
+  const handleTestTashkeel = async () => {
+    if (testingTashkeel) return;
+    const engine = prefs.ttsActiveDiacritizer || "libtashkeel";
+    if (engine === "libtashkeel" && dlStates["libtashkeel-v1"]?.status !== "ready") {
+      toast.info(
+        isAr
+          ? "يُرجى تنزيل حزمة libtashkeel (4.8 MB) أدناه أولًا لتشغيل التشكيل على الجهاز."
+          : "Download the libtashkeel pack (4.8 MB) below first to test on-device diacritization."
+      );
+      return;
+    }
+    setTestingTashkeel(true);
+    setTashkeelTestResult(null);
+    try {
+      let engineOpts = {};
+      if (engine === "libtashkeel") {
+        engineOpts = {
+          taskeen: prefs.ttsTashkeelTaskeen || "uncertain",
+          taskeenThreshold: prefs.ttsTashkeelProb ?? 0.95,
+          preserveUserDiacritics: prefs.ttsTashkeelPreserveUserDiacritics !== false,
+          minRatio: prefs.ttsTashkeelMinRatio ?? 0.2,
+        };
+      } else if (engine === "mishkal") {
+        engineOpts = {
+          level: prefs.ttsMishkalLevel || "full",
+          wakf: prefs.ttsMishkalWakf !== false,
+          minRatio: 0,
+        };
+      } else if (engine === "shakkala") {
+        engineOpts = {
+          mode: prefs.ttsShakkalaMode || "v2",
+          secondAnalysis: prefs.ttsShakkalaSecondAnalysis !== false,
+          taskeen: prefs.ttsShakkalaTaskeen || "uncertain",
+          minRatio: 0,
+        };
+      } else if (engine === "shakkelha") {
+        engineOpts = {
+          architecture: prefs.ttsShakkelhaArchitecture || "bilstm",
+          contextWindow: prefs.ttsShakkelhaContextWindow || 5,
+          caseEnding: prefs.ttsShakkelhaCaseEnding || "predict",
+          minRatio: 0,
+        };
+      } else if (engine === "catt") {
+        engineOpts = {
+          variant: prefs.ttsCattVariant || "encoder-only",
+          temperature: prefs.ttsCattTemperature || 1.0,
+          confidenceCutoff: prefs.ttsCattConfidenceCutoff || 0.9,
+          minRatio: 0,
+        };
+      }
+
+      const res = await testArabicDiacritization({
+        text: testTashkeelInput,
+        engine,
+        options: engineOpts,
+        force: true,
+      });
+      setTashkeelTestResult(res);
+      toast.success(isAr ? "اكتمل التشكيل بنجاح" : "Text diacritized successfully.");
+    } catch (err) {
+      toast.error(err?.message || (isAr ? "تعذّر تشغيل التشكيل" : "Diacritization test failed."));
+    } finally {
+      setTestingTashkeel(false);
+    }
+  };
+
   const handleRequestPersist = async () => {
     const result = await requestPersistentStorage();
     setPersisted(result.persisted);
@@ -413,6 +508,9 @@ export default function HadithVoiceSection() {
       voice: chosenKey,
       rate: speed,
       steps: selectedSteps,
+      pitchShiftSemitones:
+        sampleLang === "ar" && tinyVocaParams ? tinyVocaParams.pitchShiftSemitones : null,
+      pitchRange: sampleLang === "ar" && tinyVocaParams ? tinyVocaParams.pitchRange : null,
       pitch: Number(prefs.hadithSpeechPitch) || 1,
       voiceURI: prefs.hadithVoiceURI || "",
       allowSystemFallback: prefs.ttsAutoFallback !== false,
@@ -474,7 +572,11 @@ export default function HadithVoiceSection() {
             onChange={(next) => {
               const { modelId } = parseVoiceKey(next);
               if (modelId !== "system" && gatingMap[modelId]?.status === "unsupported") return;
-              update({ ttsVoiceAr: next });
+              update({
+                ttsVoiceAr: next,
+                ttsTinyVocaPitchShift: null,
+                ttsTinyVocaPitchRange: null,
+              });
             }}
             title={isAr ? "اختر الراوي العربي" : "Choose Arabic narrator"}
             options={arOptions}
@@ -509,19 +611,36 @@ export default function HadithVoiceSection() {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
-        <label className="inline-flex cursor-pointer items-center gap-2 text-foreground">
-          <input
-            type="checkbox"
-            checked={prefs.ttsAutoTashkeel !== false}
-            onChange={(e) => update({ ttsAutoTashkeel: e.target.checked })}
-            className="h-3.5 w-3.5 accent-primary"
-          />
-          <span>
-            {isAr
-              ? "ضبط التشكيل آليًا (libtashkeel · 4.8 MB) للنصوص العربية غير المشكّلة (دون القرآن)"
-              : "Auto-restore Arabic tashkeel in-memory via libtashkeel (4.8 MB pack, non-Quran only)"}
-          </span>
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-foreground">
+            <input
+              type="checkbox"
+              checked={prefs.ttsAutoTashkeel !== false}
+              onChange={(e) => update({ ttsAutoTashkeel: e.target.checked })}
+              className="h-3.5 w-3.5 accent-primary"
+            />
+            <span>
+              {isAr
+                ? "ضبط التشكيل آليًا (libtashkeel · 4.8 MB) للنصوص غير المشكّلة"
+                : "Auto-restore Arabic tashkeel in-memory via libtashkeel (4.8 MB pack)"}
+            </span>
+          </label>
+          {prefs.ttsAutoTashkeel !== false ? (
+            <button
+              type="button"
+              onClick={() => setShowTashkeelOptions((v) => !v)}
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-border/80 bg-card px-2.5 text-[11px] font-medium text-foreground transition hover:border-gold/60"
+            >
+              <Sliders className="h-3 w-3 text-gold-ink" />
+              <span>{isAr ? "خيارات التشكيل والتسكين" : "Tashkeel & Taskeen Options"}</span>
+              {showTashkeelOptions ? (
+                <ChevronUp className="h-3 w-3 text-muted-foreground" />
+              ) : (
+                <ChevronDown className="h-3 w-3 text-muted-foreground" />
+              )}
+            </button>
+          ) : null}
+        </div>
         <label className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap text-foreground">
           <input
             type="checkbox"
@@ -536,6 +655,479 @@ export default function HadithVoiceSection() {
           </span>
         </label>
       </div>
+
+      {/* Multi-Engine Arabic Diacritizers Configuration & Interactive Tester */}
+      {prefs.ttsAutoTashkeel !== false && showTashkeelOptions ? (
+        <div className="mt-4 rounded-xl border border-border/75 bg-card/75 p-4 text-[12.5px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+            <div>
+              <p className="font-medium text-foreground">
+                {isAr
+                  ? "إعدادات محركات التشكيل والتسكين (Libtashkeel, Mishkal, Shakkala, Shakkelha, CATT)"
+                  : "Arabic Diacritizer Engine & Taskeen Configuration"}
+              </p>
+              <p className="text-[11.5px] text-muted-foreground">
+                {isAr
+                  ? "اختر محرك التشكيل المفضّل لديك واضبط خيارات النحو والصرف والتسكين بحرية."
+                  : "Choose your preferred diacritization engine and configure syntactic, morphological, and taskeen options."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                update({
+                  ttsActiveDiacritizer: "libtashkeel",
+                  ttsTashkeelTaskeen: "uncertain",
+                  ttsTashkeelProb: 0.95,
+                  ttsTashkeelPreserveUserDiacritics: true,
+                  ttsTashkeelMinRatio: 0.2,
+                  ttsMishkalLevel: "full",
+                  ttsMishkalWakf: true,
+                  ttsShakkalaMode: "v2",
+                  ttsShakkalaSecondAnalysis: true,
+                  ttsShakkelhaArchitecture: "bilstm",
+                  ttsShakkelhaContextWindow: 5,
+                  ttsShakkelhaCaseEnding: "predict",
+                  ttsCattVariant: "encoder-only",
+                  ttsCattTemperature: 1.0,
+                  ttsCattConfidenceCutoff: 0.9,
+                })
+              }
+              className="min-h-[30px] rounded-md border border-border/80 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            >
+              {isAr ? "إعادة للافتراضي" : "Reset defaults"}
+            </button>
+          </div>
+
+          <div className="mt-4">
+            <p className="mb-1.5 font-medium text-foreground">
+              {isAr ? "محرك التشكيل النشط" : "Active Diacritization Engine"}
+            </p>
+            <SelectSheet
+              value={prefs.ttsActiveDiacritizer || "libtashkeel"}
+              onChange={(next) => update({ ttsActiveDiacritizer: next })}
+              title={isAr ? "اختر محرك التشكيل" : "Choose diacritization engine"}
+              options={[
+                { value: "libtashkeel", label: isAr ? "Libtashkeel (4.8 MB ONNX العصبي)" : "Libtashkeel (ONNX Neural)" },
+                { value: "mishkal", label: isAr ? "مشكال (Mishkal - قواعد صرفية ونحوية)" : "Mishkal (Rule-based)" },
+                { value: "shakkala", label: isAr ? "شِكّالة (Shakkala - Bi-LSTM العصبي)" : "Shakkala (Bi-LSTM NN)" },
+                { value: "shakkelha", label: isAr ? "شكلها (Shakkelha - نافذة سياقية عصبية)" : "Shakkelha (Sliding Window NN)" },
+                { value: "catt", label: isAr ? "كات (CATT - محول التشكيل BERT)" : "CATT (Transformer)" },
+                { value: "none", label: isAr ? "بدون تشكيل آلي (النص الأصلي)" : "None (Raw Text)" },
+              ]}
+            />
+            <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+              {DIACRITIZER_ENGINES[prefs.ttsActiveDiacritizer || "libtashkeel"]?.[isAr ? "descriptionAr" : "descriptionEn"]}
+            </p>
+          </div>
+
+          {/* Engine-specific options */}
+          {(prefs.ttsActiveDiacritizer || "libtashkeel") === "libtashkeel" ? (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="mb-1.5 font-medium text-foreground">
+                  {isAr ? "نمط التسكين عند الوقف والإعراب (-t)" : "Taskeen case-ending mode (-t)"}
+                </p>
+                <SelectSheet
+                  value={prefs.ttsTashkeelTaskeen || "uncertain"}
+                  onChange={(next) => update({ ttsTashkeelTaskeen: next })}
+                  title={isAr ? "اختر نمط التسكين" : "Choose taskeen mode"}
+                  options={[
+                    { value: "uncertain", label: isAr ? "التسكين عند عدم اليقين (-t · الموصى به)" : "Taskeen when uncertain (-t · Default)" },
+                    { value: "always", label: isAr ? "تسكين أواخر الكلمات دائمًا (الوقف بسكون)" : "Always Sukoon on word endings (Waqf)" },
+                    { value: "off", label: isAr ? "إعراب كامل دون تسكين (حركات إعرابية)" : "Full I'rab prediction (No Taskeen)" },
+                  ]}
+                />
+              </div>
+
+              <div>
+                <p className="mb-1.5 font-medium text-foreground">
+                  {isAr ? "عتبة كشف النصوص المشكّلة" : "Vocalization skip ratio"}
+                </p>
+                <SelectSheet
+                  value={String(prefs.ttsTashkeelMinRatio ?? 0.2)}
+                  onChange={(next) => update({ ttsTashkeelMinRatio: Number(next) })}
+                  title={isAr ? "عتبة كشف الحركات" : "Choose skip ratio"}
+                  options={[
+                    { value: "0.2", label: isAr ? "20% (الافتراضي · تخطي النصوص المشكّلة جزئيًا)" : "20% (Default · Skip semi-vowelized)" },
+                    { value: "0.1", label: isAr ? "10% (حساس · تخطي إذا وُجد قليل من التشكيل)" : "10% (Sensitive · Skip on light tashkeel)" },
+                    { value: "0.35", label: isAr ? "35% (تخطي النصوص المشكّلة بالكامل فقط)" : "35% (Only skip heavily vowelized text)" },
+                    { value: "0", label: isAr ? "0% (تطبيق دائمًا وإعادة التشكيل)" : "0% (Always process all Arabic text)" },
+                  ]}
+                />
+              </div>
+
+              {(prefs.ttsTashkeelTaskeen || "uncertain") === "uncertain" ? (
+                <div className="sm:col-span-2">
+                  <div className="flex items-baseline justify-between">
+                    <span className="font-medium text-foreground">
+                      {isAr ? "عتبة احتمالية التسكين (-p, --prob)" : "Taskeen probability threshold (-p, --prob)"}
+                    </span>
+                    <span className="tabular-nums text-muted-foreground">
+                      {Math.round(Number(prefs.ttsTashkeelProb ?? 0.95) * 100)}% (
+                      {Number(prefs.ttsTashkeelProb ?? 0.95).toFixed(2)})
+                    </span>
+                  </div>
+                  <div className="mt-2 px-0.5">
+                    <Slider
+                      value={[Number(prefs.ttsTashkeelProb ?? 0.95)]}
+                      min={0.5}
+                      max={0.99}
+                      step={0.01}
+                      onValueChange={([val]) => update({ ttsTashkeelProb: Number(val.toFixed(2)) })}
+                      aria-label={isAr ? "عتبة احتمالية التسكين" : "Taskeen probability threshold"}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="sm:col-span-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={prefs.ttsTashkeelPreserveUserDiacritics !== false}
+                    onChange={(e) => update({ ttsTashkeelPreserveUserDiacritics: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-primary"
+                  />
+                  <span>
+                    {isAr
+                      ? "احترام حركات النص المدخلة مسبقًا وتزويدها كإشارات للنموذج (diac_inputs)"
+                      : "Preserve user-supplied diacritic hints in text (Default · diac_inputs)"}
+                  </span>
+                </label>
+              </div>
+            </div>
+          ) : null}
+
+          {prefs.ttsActiveDiacritizer === "mishkal" ? (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="mb-1.5 font-medium text-foreground">
+                  {isAr ? "مستوى التشكيل (Mishkal Level)" : "Mishkal Vocalization Level"}
+                </p>
+                <SelectSheet
+                  value={prefs.ttsMishkalLevel || "full"}
+                  onChange={(next) => update({ ttsMishkalLevel: next })}
+                  title={isAr ? "اختر مستوى التشكيل" : "Choose level"}
+                  options={[
+                    { value: "full", label: isAr ? "تشكيل كامل (الإعراب والبناء)" : "Full diacritization" },
+                    { value: "reduced", label: isAr ? "تشكيل أدنى (الأساسيات)" : "Reduced diacritization" },
+                    { value: "no_syntax", label: isAr ? "بدون إعراب نحوي" : "No syntax diacritics" },
+                  ]}
+                />
+              </div>
+              <div className="flex items-center pt-5">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={prefs.ttsMishkalWakf !== false}
+                    onChange={(e) => update({ ttsMishkalWakf: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-primary"
+                  />
+                  <span>
+                    {isAr ? "الوقف بالسكون عند نهاية الجمل والفواصل" : "Apply Sukoon (Waqf) at phrase boundaries"}
+                  </span>
+                </label>
+              </div>
+            </div>
+          ) : null}
+
+          {prefs.ttsActiveDiacritizer === "shakkala" ? (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="mb-1.5 font-medium text-foreground">
+                  {isAr ? "نموذج شِكّالة (Bi-LSTM Model Mode)" : "Shakkala Model Mode"}
+                </p>
+                <SelectSheet
+                  value={prefs.ttsShakkalaMode || "v2"}
+                  onChange={(next) => update({ ttsShakkalaMode: next })}
+                  title={isAr ? "اختر نمط النموذج" : "Choose model mode"}
+                  options={[
+                    { value: "v2", label: "Shakkala v2 (Balanced NN · Default)" },
+                    { value: "v1", label: "Shakkala v1 (Fast Sequence Tagger)" },
+                    { value: "v3", label: "Shakkala v3 (Deep Bi-LSTM)" },
+                  ]}
+                />
+              </div>
+              <div>
+                <p className="mb-1.5 font-medium text-foreground">
+                  {isAr ? "نمط التسكين الإعرابي" : "Taskeen case ending"}
+                </p>
+                <SelectSheet
+                  value={prefs.ttsShakkalaTaskeen || "uncertain"}
+                  onChange={(next) => update({ ttsShakkalaTaskeen: next })}
+                  title={isAr ? "نمط التسكين" : "Choose taskeen"}
+                  options={[
+                    { value: "uncertain", label: isAr ? "تسكين عند عدم اليقين (موصى به)" : "Sukoon when uncertain" },
+                    { value: "always", label: isAr ? "تسكين دائم أواخر الكلمات" : "Always Sukoon on endings" },
+                    { value: "off", label: isAr ? "بدون تسكين" : "No taskeen" },
+                  ]}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={prefs.ttsShakkalaSecondAnalysis !== false}
+                    onChange={(e) => update({ ttsShakkalaSecondAnalysis: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-primary"
+                  />
+                  <span>
+                    {isAr ? "تفعيل التحليل المزدوج الثاني لرفع دقة الحركات" : "Enable secondary analysis pass"}
+                  </span>
+                </label>
+              </div>
+            </div>
+          ) : null}
+
+          {prefs.ttsActiveDiacritizer === "shakkelha" ? (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="mb-1.5 font-medium text-foreground">
+                  {isAr ? "هيكلية النافذة السياقية" : "Neural Architecture"}
+                </p>
+                <SelectSheet
+                  value={prefs.ttsShakkelhaArchitecture || "bilstm"}
+                  onChange={(next) => update({ ttsShakkelhaArchitecture: next })}
+                  title={isAr ? "اختر الهيكلية" : "Choose architecture"}
+                  options={[
+                    { value: "bilstm", label: "Bi-LSTM Sliding Window" },
+                    { value: "ffnn", label: "Feed-Forward Neural Network" },
+                  ]}
+                />
+              </div>
+              <div>
+                <p className="mb-1.5 font-medium text-foreground">
+                  {isAr ? "حجم النافذة السياقية (Context Window)" : "Context Window Size"}
+                </p>
+                <SelectSheet
+                  value={String(prefs.ttsShakkelhaContextWindow || 5)}
+                  onChange={(next) => update({ ttsShakkelhaContextWindow: Number(next) })}
+                  title={isAr ? "حجم النافذة" : "Context window"}
+                  options={[
+                    { value: "3", label: "3 characters" },
+                    { value: "5", label: "5 characters (Default)" },
+                    { value: "7", label: "7 characters (Wide)" },
+                  ]}
+                />
+              </div>
+            </div>
+          ) : null}
+
+          {prefs.ttsActiveDiacritizer === "catt" ? (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="mb-1.5 font-medium text-foreground">
+                  {isAr ? "نموذج تحويل التشكيل (CATT Variant)" : "Transformer Variant"}
+                </p>
+                <SelectSheet
+                  value={prefs.ttsCattVariant || "encoder-only"}
+                  onChange={(next) => update({ ttsCattVariant: next })}
+                  title={isAr ? "اختر نوع النموذج" : "Choose variant"}
+                  options={[
+                    { value: "encoder-only", label: "BERT Encoder-only (Fast)" },
+                    { value: "encoder-decoder", label: "Encoder-Decoder Attention" },
+                  ]}
+                />
+              </div>
+              <div>
+                <div className="flex items-baseline justify-between">
+                  <span className="font-medium text-foreground">
+                    {isAr ? "درجة الحرارة (Temperature)" : "Temperature"}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {Number(prefs.ttsCattTemperature ?? 1.0).toFixed(2)}
+                  </span>
+                </div>
+                <div className="mt-2 px-0.5">
+                  <Slider
+                    value={[Number(prefs.ttsCattTemperature ?? 1.0)]}
+                    min={0.5}
+                    max={1.5}
+                    step={0.05}
+                    onValueChange={([val]) => update({ ttsCattTemperature: Number(val.toFixed(2)) })}
+                    aria-label="Temperature"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Live Diacritization Tester inside Settings */}
+          {(prefs.ttsActiveDiacritizer || "libtashkeel") !== "none" ? (
+            <div className="mt-4 rounded-lg border border-border/70 bg-secondary/30 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-medium text-foreground">
+                  <Sparkles className="h-3.5 w-3.5 text-gold-ink" />
+                  <span>{isAr ? "مُختبِر التشكيل المباشر" : "Interactive Diacritization Tester"}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleTestTashkeel}
+                  disabled={testingTashkeel}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md bg-primary px-3 text-[11.5px] font-medium text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {testingTashkeel ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3 w-3" />
+                  )}
+                  <span>
+                    {testingTashkeel
+                      ? isAr
+                        ? "جارٍ المعالجة…"
+                        : "Processing…"
+                      : isAr
+                        ? "اختبر التشكيل الآن"
+                        : "Test Diacritization"}
+                  </span>
+                </button>
+              </div>
+
+              <input
+                type="text"
+                dir="rtl"
+                value={testTashkeelInput}
+                onChange={(e) => setTestTashkeelInput(e.target.value)}
+                className="mt-2.5 w-full rounded-md border border-border/80 bg-background px-3 py-1.5 font-arabic text-[14.5px] outline-none focus:border-gold/60"
+                placeholder={isAr ? "اكتب نصًا عربيًا غير مشكّل…" : "Enter unvowelized Arabic text…"}
+              />
+
+              {tashkeelTestResult?.text ? (
+                <div className="mt-2.5 rounded-md border border-gold/40 bg-gold-soft/25 p-2.5">
+                  <p className="text-[11px] font-medium text-gold-ink">
+                    {isAr
+                      ? `النتيجة بعد معالجة (${prefs.ttsActiveDiacritizer || "libtashkeel"}):`
+                      : `Result (${prefs.ttsActiveDiacritizer || "libtashkeel"}):`}
+                  </p>
+                  <p dir="rtl" className="mt-1 font-arabic text-[16px] leading-relaxed text-foreground">
+                    {tashkeelTestResult.text}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Tiny-Voca Arabic v2.1 speaker variation & live acoustic controls */}
+      {tinyVocaParams ? (
+        <div className="mt-4 rounded-xl border border-border/75 bg-card/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[13px] font-medium text-foreground">
+                {isAr
+                  ? `تنويعات Tiny-Voca v2.1 (${tinyVocaParams.baseVoiceId})`
+                  : `Tiny-Voca v2.1 variations (${tinyVocaParams.baseVoiceId})`}
+              </p>
+              <p className="text-[11.5px] text-muted-foreground">
+                {isAr
+                  ? "أنماط إزاحة الطبقة ومدى التنغيم المدمجة في النموذج"
+                  : "Built-in ONNX pitch shift & intonation range presets"}
+              </p>
+            </div>
+            {(tinyVocaParams.variationId !== "default" ||
+              prefs.ttsTinyVocaPitchShift !== null && prefs.ttsTinyVocaPitchShift !== undefined ||
+              prefs.ttsTinyVocaPitchRange !== null && prefs.ttsTinyVocaPitchRange !== undefined) ? (
+              <button
+                type="button"
+                onClick={() =>
+                  update({
+                    ttsVoiceAr: formatVoiceKey(
+                      "tiny-voca-ar-v2.1",
+                      formatTinyVocaVoiceId(tinyVocaParams.baseVoiceId, "default")
+                    ),
+                    ttsTinyVocaPitchShift: null,
+                    ttsTinyVocaPitchRange: null,
+                  })
+                }
+                className="min-h-[32px] rounded-md border border-border/80 px-2.5 text-[11.5px] text-muted-foreground transition hover:text-foreground"
+              >
+                {isAr ? "إعادة للافتراضي" : "Reset"}
+              </button>
+            ) : null}
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {TINY_VOCA_VARIATIONS.map((variation) => {
+              const active = tinyVocaParams.variationId === variation.id;
+              return (
+                <button
+                  key={variation.id}
+                  type="button"
+                  onClick={() =>
+                    update({
+                      ttsVoiceAr: formatVoiceKey(
+                        "tiny-voca-ar-v2.1",
+                        formatTinyVocaVoiceId(tinyVocaParams.baseVoiceId, variation.id)
+                      ),
+                      ttsTinyVocaPitchShift: null,
+                      ttsTinyVocaPitchRange: null,
+                    })
+                  }
+                  className={cn(
+                    "min-h-[34px] rounded-lg border px-2.5 text-[11.5px] font-medium transition",
+                    active
+                      ? "border-gold/70 bg-gold-soft/35 text-foreground"
+                      : "border-border/75 bg-background text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {isAr ? variation.label.ar : variation.label.en}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <div className="flex items-baseline justify-between">
+                <span className="text-[12.5px] font-medium text-foreground">
+                  {isAr ? "إزاحة الطبقة (نصف نغمة)" : "Pitch shift (semitones)"}
+                </span>
+                <span className="text-[11.5px] tabular-nums text-muted-foreground">
+                  {tinyVocaParams.pitchShiftSemitones > 0 ? "+" : ""}
+                  {tinyVocaParams.pitchShiftSemitones.toFixed(1)} st
+                </span>
+              </div>
+              <div className="mt-2.5 px-0.5">
+                <Slider
+                  value={[tinyVocaParams.pitchShiftSemitones]}
+                  min={-6}
+                  max={6}
+                  step={0.5}
+                  onValueChange={([val]) =>
+                    update({ ttsTinyVocaPitchShift: Number(val.toFixed(1)) })
+                  }
+                  aria-label={isAr ? "إزاحة الطبقة" : "Tiny-Voca pitch shift"}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-baseline justify-between">
+                <span className="text-[12.5px] font-medium text-foreground">
+                  {isAr ? "مدى التنغيم" : "Intonation range"}
+                </span>
+                <span className="text-[11.5px] tabular-nums text-muted-foreground">
+                  {tinyVocaParams.pitchRange.toFixed(2)}×
+                </span>
+              </div>
+              <div className="mt-2.5 px-0.5">
+                <Slider
+                  value={[tinyVocaParams.pitchRange]}
+                  min={0.5}
+                  max={1.6}
+                  step={0.05}
+                  onValueChange={([val]) =>
+                    update({ ttsTinyVocaPitchRange: Number(val.toFixed(2)) })
+                  }
+                  aria-label={isAr ? "مدى التنغيم" : "Tiny-Voca intonation range"}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Speech speed & fallback preferences */}
       <div className="mt-6 grid gap-5 sm:grid-cols-2">

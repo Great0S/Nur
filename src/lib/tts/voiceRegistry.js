@@ -12,7 +12,7 @@ const SUPERTONIC_MALE_VOICES = [
   { id: "M5", label: { ar: "M5", en: "M5" }, style: "neutral", gender: "male", isDefault: false },
 ];
 
-const TINY_VOCA_MALE_STYLES = [
+export const TINY_VOCA_MALE_STYLES = [
   { id: "am6", voiceIndex: 1, style: "assistant", label: { ar: "المساعد (am6)", en: "Assistant (am6)" }, gender: "male", isDefault: true },
   { id: "sm3", voiceIndex: 5, style: "story", label: { ar: "القصصي (sm3)", en: "Story (sm3)" }, gender: "male", isDefault: false },
   { id: "nm2", voiceIndex: 3, style: "news", label: { ar: "الإخباري (nm2)", en: "News (nm2)" }, gender: "male", isDefault: false },
@@ -20,20 +20,64 @@ const TINY_VOCA_MALE_STYLES = [
 ];
 
 // Optional secondary female voices (never default, never primary).
-const TINY_VOCA_OPTIONAL_FEMALE_STYLES = [
+export const TINY_VOCA_OPTIONAL_FEMALE_STYLES = [
   { id: "a000", voiceIndex: 0, style: "assistant", label: { ar: "المساعدة (a000)", en: "Assistant (a000)" }, gender: "female", isDefault: false },
   { id: "sf1", voiceIndex: 4, style: "story", label: { ar: "القصصية (sf1)", en: "Story (sf1)" }, gender: "female", isDefault: false },
   { id: "nf2", voiceIndex: 2, style: "news", label: { ar: "الإخبارية (nf2)", en: "News (nf2)" }, gender: "female", isDefault: false },
   { id: "pf4", voiceIndex: 6, style: "promo", label: { ar: "الترويجية (pf4)", en: "Promotional (pf4)" }, gender: "female", isDefault: false },
 ];
 
-function buildVoiceEntry(modelId, lang, entry, { recommendedOrder = 10, sampleUrl = null } = {}) {
+// Real acoustic variations backed by Tiny-Voca Arabic v2.1 ONNX inputs
+// (`pitch_shift` in log-F0 where 0.058 ≈ 1 semitone, and `pitch_range` intonation scaling).
+export const TINY_VOCA_SEMITONE_TO_LOG_F0 = 0.058;
+
+export const TINY_VOCA_VARIATIONS = [
+  {
+    id: "default",
+    pitchShiftSemitones: 0,
+    pitchRange: 1.0,
+    label: { ar: "طبيعي (0 st · 1.00×)", en: "Natural (0 st · 1.00×)" },
+  },
+  {
+    id: "deep",
+    pitchShiftSemitones: -2.5,
+    pitchRange: 0.9,
+    label: { ar: "طبقة أعمق (-2.5 st · 0.90×)", en: "Lower Pitch (-2.5 st · 0.90×)" },
+  },
+  {
+    id: "steady",
+    pitchShiftSemitones: -1.0,
+    pitchRange: 0.72,
+    label: { ar: "تنغيم هادئ (-1.0 st · 0.72×)", en: "Steady Intonation (-1.0 st · 0.72×)" },
+  },
+  {
+    id: "expressive",
+    pitchShiftSemitones: 0,
+    pitchRange: 1.25,
+    label: { ar: "تنغيم أوسع (0 st · 1.25×)", en: "Wider Intonation (0 st · 1.25×)" },
+  },
+  {
+    id: "bright",
+    pitchShiftSemitones: 2.0,
+    pitchRange: 1.1,
+    label: { ar: "طبقة أعلى (+2.0 st · 1.10×)", en: "Higher Pitch (+2.0 st · 1.10×)" },
+  },
+];
+
+function buildVoiceEntry(
+  modelId,
+  lang,
+  entry,
+  { recommendedOrder = 10, sampleUrl = null, baseVoiceId = null, variationId = null } = {}
+) {
   const model = getTtsModel(modelId);
   const key = `${modelId}:${entry.id}`;
   return {
     key,
     modelId,
     voiceId: entry.id,
+    baseVoiceId: baseVoiceId || entry.id,
+    variationId: variationId || "default",
     voiceIndex: entry.voiceIndex ?? null,
     lang,
     gender: entry.gender,
@@ -51,6 +95,36 @@ function buildVoiceEntry(modelId, lang, entry, { recommendedOrder = 10, sampleUr
 
 const TINY_AR_SAMPLE_BASE =
   "https://huggingface.co/oddadmix/tiny-voca-arabic-v2.1/resolve/4f367b2eaa60e9c6670cbd808b931d793bbcc983/samples";
+
+function buildTinyVocaEntries(styles, orderBase) {
+  const entries = [];
+  styles.forEach((speaker, sIdx) => {
+    TINY_VOCA_VARIATIONS.forEach((variation, vIdx) => {
+      const isBase = variation.id === "default";
+      const voiceId = isBase ? speaker.id : `${speaker.id}~${variation.id}`;
+      const label = isBase
+        ? speaker.label
+        : {
+            ar: `${speaker.label.ar} · ${variation.label.ar}`,
+            en: `${speaker.label.en} · ${variation.label.en}`,
+          };
+      entries.push(
+        buildVoiceEntry(
+          "tiny-voca-ar-v2.1",
+          "ar",
+          { ...speaker, id: voiceId, label, isDefault: false },
+          {
+            recommendedOrder: orderBase + sIdx * TINY_VOCA_VARIATIONS.length + vIdx,
+            sampleUrl: isBase ? `${TINY_AR_SAMPLE_BASE}/${speaker.id}-0.wav` : null,
+            baseVoiceId: speaker.id,
+            variationId: variation.id,
+          }
+        )
+      );
+    });
+  });
+  return entries;
+}
 
 export const ARABIC_VOICES = [
   ...SUPERTONIC_MALE_VOICES.map((v, i) =>
@@ -78,12 +152,7 @@ export const ARABIC_VOICES = [
     },
     { recommendedOrder: 7 }
   ),
-  ...TINY_VOCA_MALE_STYLES.map((v, i) =>
-    buildVoiceEntry("tiny-voca-ar-v2.1", "ar", v, {
-      recommendedOrder: 10 + i,
-      sampleUrl: `${TINY_AR_SAMPLE_BASE}/${v.id}-0.wav`,
-    })
-  ),
+  ...buildTinyVocaEntries(TINY_VOCA_MALE_STYLES, 10),
   buildVoiceEntry(
     "system",
     "ar",
@@ -172,12 +241,7 @@ export const OPTIONAL_FEMALE_VOICES = {
       },
       { recommendedOrder: 98 }
     ),
-    ...TINY_VOCA_OPTIONAL_FEMALE_STYLES.map((v, i) =>
-      buildVoiceEntry("tiny-voca-ar-v2.1", "ar", v, {
-        recommendedOrder: 100 + i,
-        sampleUrl: `${TINY_AR_SAMPLE_BASE}/${v.id}-0.wav`,
-      })
-    ),
+    ...buildTinyVocaEntries(TINY_VOCA_OPTIONAL_FEMALE_STYLES, 100),
   ],
   en: [],
 };
@@ -194,6 +258,21 @@ export function getVoiceEntry(voiceKey, lang = "ar") {
   const short = String(lang || "ar").toLowerCase().startsWith("en") ? "en" : "ar";
   const list = listVoicesForLang(short, { includeFemale: true });
   return list.find((v) => v.modelId === modelId && v.voiceId === voiceId) || null;
+}
+
+export function splitTinyVocaVoiceId(voiceId) {
+  const raw = String(voiceId || "am6");
+  const [baseVoiceId, rawVar] = raw.split("~");
+  return {
+    baseVoiceId: baseVoiceId || "am6",
+    variationId: rawVar || "default",
+  };
+}
+
+export function formatTinyVocaVoiceId(baseVoiceId, variationId = "default") {
+  const base = String(baseVoiceId || "am6").split("~")[0] || "am6";
+  if (!variationId || variationId === "default") return base;
+  return `${base}~${variationId}`;
 }
 
 /**
@@ -225,7 +304,43 @@ export function migrateLegacyVoiceKey(raw) {
 }
 
 export function resolveTinyVocaVoiceIndex(voiceId) {
+  const { baseVoiceId } = splitTinyVocaVoiceId(voiceId);
   const all = [...TINY_VOCA_MALE_STYLES, ...TINY_VOCA_OPTIONAL_FEMALE_STYLES];
-  const found = all.find((v) => v.id === voiceId);
+  const found = all.find((v) => v.id === baseVoiceId);
   return found ? found.voiceIndex : 1; // Default to am6 (Assistant male)
+}
+
+export function clampTinyVocaPitchShiftSemitones(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(-6, Math.min(6, Math.round(num * 2) / 2));
+}
+
+export function clampTinyVocaPitchRange(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 1.0;
+  return Math.max(0.5, Math.min(1.6, Number(num.toFixed(2))));
+}
+
+export function resolveTinyVocaVoiceParams(voiceId, { pitchShiftSemitones = null, pitchRange = null } = {}) {
+  const { baseVoiceId, variationId } = splitTinyVocaVoiceId(voiceId);
+  const variation =
+    TINY_VOCA_VARIATIONS.find((v) => v.id === variationId) || TINY_VOCA_VARIATIONS[0];
+  const resolvedSemitones =
+    pitchShiftSemitones !== null && pitchShiftSemitones !== undefined
+      ? clampTinyVocaPitchShiftSemitones(pitchShiftSemitones)
+      : variation.pitchShiftSemitones;
+  const resolvedRange =
+    pitchRange !== null && pitchRange !== undefined
+      ? clampTinyVocaPitchRange(pitchRange)
+      : variation.pitchRange;
+
+  return {
+    baseVoiceId,
+    voiceIndex: resolveTinyVocaVoiceIndex(baseVoiceId),
+    variationId: variation.id,
+    pitchShiftSemitones: resolvedSemitones,
+    pitchShiftLogF0: Number((resolvedSemitones * TINY_VOCA_SEMITONE_TO_LOG_F0).toFixed(5)),
+    pitchRange: resolvedRange,
+  };
 }
