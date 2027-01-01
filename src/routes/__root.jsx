@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
+import { toast } from "sonner";
 import { DefaultCatchBoundary } from "@/components/DefaultCatchBoundary";
 import { NotFound } from "@/components/NotFound";
 import { Toaster } from "@/components/ui/sonner";
@@ -6,6 +8,7 @@ import { AuthProvider } from "@/lib/AuthContext";
 import { ThemeProvider } from "@/lib/theme";
 import { PrefsProvider } from "@/lib/prefs";
 import { PlayerProvider } from "@/lib/player";
+import { reconcileCrashSentinels } from "@/lib/tts/gating";
 import appCss from "@/index.css?url";
 
 export const Route = createRootRoute({
@@ -44,6 +47,15 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
+  useEffect(() => {
+    const crashed = reconcileCrashSentinels();
+    if (crashed?.crashed) {
+      toast.error(
+        "The app closed unexpectedly while testing a voice. That voice has been disabled for stability."
+      );
+    }
+  }, []);
+
   return (
     <AuthProvider>
       <ThemeProvider>

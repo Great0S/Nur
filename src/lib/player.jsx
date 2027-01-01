@@ -573,9 +573,28 @@ export function PlayerProvider({ children }) {
         stopSpeaking();
         return;
       }
-      // speak() returns false where speechSynthesis is unavailable; without
-      // this the UI sits on "playing" in silence forever (onend never fires).
-      if (!speak(track.speech, "ar-SA", step)) setIsPlaying(false);
+      const isArabicSpeech = /[\u0600-\u06FF]/.test(track.speech);
+      const speechLang = isArabicSpeech ? "ar-SA" : "en-US";
+      const ok = speak(track.speech, speechLang, step, {
+        voice: isArabicSpeech ? prefs.ttsVoiceAr : prefs.ttsVoiceEn,
+        rate: Number(prefs.ttsSpeed || prefs.hadithSpeechRate) || 1,
+        pitch: Number(prefs.hadithSpeechPitch) || 1,
+        voiceURI: prefs.hadithVoiceURI || "",
+        allowSystemFallback: prefs.ttsAutoFallback !== false,
+        onQuranPause: () => {
+          setIsPlaying(false);
+          setAudioError(
+            prefs.language === "en"
+              ? "Paused at quoted Quranic ayah — play with a Quran reciter instead."
+              : "توقّفت القراءة عند آية قرآنية — شغّلها بصوت القارئ من المصحف."
+          );
+        },
+        onError: (err) => {
+          setAudioError(err?.message || "Speech synthesis failed.");
+          setIsPlaying(false);
+        },
+      });
+      if (!ok) setIsPlaying(false);
       return;
     }
     // Only a change of track loads a new source: a part already waiting in this

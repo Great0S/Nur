@@ -190,7 +190,7 @@ function SettingsPage() {
     { id: "appearance", label: t("settings.appearance") },
     { id: "reading", label: t("settings.reading") },
     { id: "recitation", label: isAr ? "التلاوة المتصلة" : "Recitation" },
-    { id: "hadith-voice", label: isAr ? "صوت الحديث" : "Hadith voice" },
+    { id: "hadith-voice", label: isAr ? "صوت الراوي" : "Narrator's Voice" },
     { id: "playback", label: isAr ? "المشغّل والتفاعل" : "Playback" },
     { id: "prayer", label: t("settings.prayer") },
     { id: "offline", label: t("common.offline") },

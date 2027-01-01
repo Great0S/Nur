@@ -71,20 +71,30 @@ export default function SelectSheet({
         >
           {filtered.map((option) => {
             const active = String(option.value) === String(value);
+            const isDisabled = Boolean(option.disabled);
             return (
               <button
                 key={option.value}
                 type="button"
                 role="option"
+                disabled={isDisabled}
                 aria-selected={active}
-                onClick={() => choose(option.value)}
+                aria-disabled={isDisabled}
+                onClick={() => {
+                  if (isDisabled) return;
+                  choose(option.value);
+                }}
                 className={cn(
                   "flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-start text-[13.5px] transition",
-                  active ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary/60"
+                  isDisabled
+                    ? "cursor-not-allowed text-muted-foreground/55 opacity-60"
+                    : active
+                      ? "bg-secondary text-foreground"
+                      : "text-muted-foreground hover:bg-secondary/60"
                 )}
               >
                 <span className="min-w-0 truncate">{option.label}</span>
-                {active ? <Check className="h-4 w-4 shrink-0 text-gold" /> : null}
+                {active && !isDisabled ? <Check className="h-4 w-4 shrink-0 text-gold" /> : null}
               </button>
             );
           })}

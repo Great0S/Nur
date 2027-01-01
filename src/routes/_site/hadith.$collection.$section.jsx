@@ -119,12 +119,48 @@ function HadithSectionPage() {
       setSpeaking(null);
       return;
     }
-    const ok = speak(hadith.arabic || hadith.text, "ar-SA", () => setSpeaking(null), {
-      voiceURI: prefs.hadithVoiceMode === "device" ? prefs.hadithVoiceURI : "",
-      voice: prefs.hadithVoiceMode === "open-source" ? prefs.hadithTtsVoice || "" : "",
-      rate: prefs.hadithSpeechRate,
-      pitch: prefs.hadithSpeechPitch,
-      endpoint: prefs.hadithVoiceMode === "open-source" ? prefs.hadithTtsEndpoint : "",
+    const useArabic = Boolean(hadith.arabic && view !== "english");
+    const targetText = useArabic ? hadith.arabic : hadith.text || hadith.arabic;
+    const targetLang = useArabic ? "ar-SA" : "en-US";
+    const ok = speak(targetText, targetLang, () => setSpeaking(null), {
+      voiceURI: prefs.hadithVoiceURI || "",
+      voice: useArabic ? prefs.ttsVoiceAr || "silma-v1-int8" : prefs.ttsVoiceEn || "silma-v1-int8",
+      rate: Number(prefs.ttsSpeed || prefs.hadithSpeechRate) || 1,
+      pitch: Number(prefs.hadithSpeechPitch) || 1,
+      allowSystemFallback: prefs.ttsAutoFallback !== false,
+      onQuranPause: (pauseInfo) => {
+        setSpeaking(null);
+        const ayahText = pauseInfo?.segment?.text || "";
+        const ref = pauseInfo?.segment?.ref;
+        toast.info(
+          isAr
+            ? `توقّفت القراءة عند آية قرآنية${ayahText ? `: «${ayahText.slice(0, 48)}…»` : ""}. يُرجى الاستماع للآية بصوت القارئ.`
+            : `Paused at quoted Quranic ayah${ayahText ? `: "${ayahText.slice(0, 48)}..."` : ""}. Play via a Quran reciter instead.`,
+          {
+            duration: 9000,
+            action: ref
+              ? {
+                  label: isAr ? "تشغيل القارئ" : "Open Reciter",
+                  onClick: () => {
+                    window.location.href = `/quran/${ref.surah}?ayah=${ref.ayah}`;
+                  },
+                }
+              : pauseInfo?.resumeRemaining
+                ? {
+                    label: isAr ? "تجاوز الآية وأكمل" : "Skip ayah & continue",
+                    onClick: () => {
+                      setSpeaking(hadith.number);
+                      pauseInfo.resumeRemaining();
+                    },
+                  }
+                : undefined,
+          }
+        );
+      },
+      onError: (err) => {
+        setSpeaking(null);
+        toast.error(err?.message || (isAr ? "تعذّرت القراءة الصوتية" : "Narration failed"));
+      },
     });
     if (ok) setSpeaking(hadith.number);
     else toast.error(isAr ? "القراءة الصوتية غير متاحة على هذا الجهاز" : "Speech is unavailable on this device");

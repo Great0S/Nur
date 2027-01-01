@@ -33,19 +33,29 @@ const BROWSER_PREBUNDLE = [
 ];
 
 export default defineConfig({
-  // App imports use the `@/` alias for `src/` (see jsconfig.json paths).
-  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  resolve: {
+    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+  },
   server: {
     host: "0.0.0.0",
     port: 3000,
     allowedHosts: true,
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "credentialless",
+    },
   },
   preview: {
     host: "0.0.0.0",
     port: 3000,
     allowedHosts: true,
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "credentialless",
+    },
   },
   optimizeDeps: { include: [...PREBUNDLE, ...BROWSER_PREBUNDLE] },
+  worker: { format: "es" },
   environments: {
     ssr: {
       optimizeDeps: { include: PREBUNDLE },

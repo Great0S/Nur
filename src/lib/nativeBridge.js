@@ -104,3 +104,38 @@ export async function schedulePrayerAlerts(payload) {
   }
   return { scheduled: 0, native: false };
 }
+
+export function hasNativeTts() {
+  const native = getNative();
+  return Boolean(native?.tts && typeof native.tts.speak === "function");
+}
+
+export async function nativeTtsListVoices() {
+  const native = getNative();
+  if (!native?.tts?.listVoices) return [];
+  try {
+    const res = await native.tts.listVoices();
+    return Array.isArray(res?.voices) ? res.voices : Array.isArray(res) ? res : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function nativeTtsSpeak({ text, lang = "ar-SA", rate = 1, pitch = 1, voice = "" }) {
+  const native = getNative();
+  if (!native?.tts?.speak) {
+    throw new Error("Native Android TTS plugin is not available.");
+  }
+  return native.tts.speak({ text, lang, rate, pitch, voice });
+}
+
+export async function nativeTtsStop() {
+  const native = getNative();
+  if (!native?.tts?.stop) return;
+  try {
+    await native.tts.stop();
+  } catch {
+    /* ignore */
+  }
+}
+

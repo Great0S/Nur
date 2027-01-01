@@ -94,6 +94,8 @@ async function tryServeStatic(req, res, pathname) {
     "Content-Type": contentType,
     "Content-Length": fileStat.size,
     "Cache-Control": cacheControl,
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Embedder-Policy": "credentialless",
   });
 
   if (req.method === "HEAD") {
@@ -138,6 +140,12 @@ async function sendWebResponse(req, res, webRes) {
   }
   if (setCookies.length > 0) {
     res.setHeader("set-cookie", setCookies);
+  }
+  if (!res.hasHeader("Cross-Origin-Opener-Policy")) {
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  }
+  if (!res.hasHeader("Cross-Origin-Embedder-Policy")) {
+    res.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
   }
 
   res.writeHead(webRes.status, webRes.statusText);

@@ -1,11 +1,13 @@
 // Native runtime bootstrap for the isolated Capacitor wrapper.
 // Register this script from the native shell index before app boot so `src/`
 // never imports any Capacitor package directly.
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { Share } from "@capacitor/share";
 import { StatusBar, Style } from "@capacitor/status-bar";
+
+const SakinaTts = registerPlugin("SakinaTts");
 
 const PRAYER_CHANNEL_ID = "sakina-prayer-alerts";
 const IOS_NOTIFICATION_CAP = 64;
@@ -98,8 +100,19 @@ export async function initSakinaNativeBridge() {
       return { scheduled: notifications.length, native: true };
     },
 
-    // Optional native offline file path resolver hook (implement with @capacitor/filesystem
-    // or native Kotlin/Swift plugin storing MP3s inside Application Support / noBackupFilesDir).
+    // Native Android TextToSpeech fallback (since Android WebView lacks window.speechSynthesis)
+    tts: {
+      async listVoices() {
+        return SakinaTts.listVoices();
+      },
+      async speak(options) {
+        return SakinaTts.speak(options);
+      },
+      async stop() {
+        return SakinaTts.stop();
+      },
+    },
+
     resolveAudioPath: null,
   };
 }
