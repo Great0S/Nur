@@ -29,6 +29,31 @@ async function hasOpfsWritable() {
   }
 }
 
+export async function requestPersistentStorage() {
+  if (typeof navigator === "undefined" || !navigator.storage?.persist) {
+    return { supported: false, persisted: false };
+  }
+  try {
+    const already = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+    if (already) return { supported: true, persisted: true };
+    const granted = await navigator.storage.persist();
+    return { supported: true, persisted: Boolean(granted) };
+  } catch {
+    return { supported: true, persisted: false };
+  }
+}
+
+export async function isStoragePersisted() {
+  if (typeof navigator === "undefined" || !navigator.storage?.persisted) {
+    return false;
+  }
+  try {
+    return Boolean(await navigator.storage.persisted());
+  } catch {
+    return false;
+  }
+}
+
 function openModelDb() {
   if (!hasIdb()) {
     return Promise.reject(new Error("IndexedDB is unavailable."));
@@ -403,6 +428,14 @@ export async function getModelDownloadState(modelId) {
   }
   const manifest = await getManifest(modelId);
   if (manifest?.status === "ready") {
+    if (model.version && manifest.version && manifest.version !== model.version) {
+      return {
+        status: "not-downloaded",
+        outdatedVersion: manifest.version,
+        downloadedBytes: 0,
+        totalBytes: model.totalBytes || 0,
+      };
+    }
     return {
       status: "ready",
       downloadedBytes: manifest.totalBytes || model.totalBytes || 0,
@@ -410,6 +443,7 @@ export async function getModelDownloadState(modelId) {
       verified: Boolean(manifest.verified),
       localImport: Boolean(manifest.localImport),
       storageBackend: manifest.storageBackend || "opfs",
+      version: manifest.version || model.version,
       updatedAt: manifest.updatedAt || null,
     };
   }
@@ -496,6 +530,10 @@ export async function downloadModel(modelId, { onProgress, signal } = {}) {
     let completedFilesBytes = 0;
 
     try {
+      const existingManifest = await getManifest(modelId);
+      if (existingManifest?.version && model.version && existingManifest.version !== model.version) {
+        await deleteModel(modelId);
+      }
       await putManifest({
         modelId,
         version: model.version,

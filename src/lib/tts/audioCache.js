@@ -65,6 +65,8 @@ export function buildAudioCacheKey({
   preprocessingVersion,
   speed = 1,
   speedBakedIntoAudio = false,
+  steps = null,
+  diacritizedByLibtashkeel = false,
 }) {
   const shortLang = String(lang || "ar").toLowerCase().startsWith("ar") ? "ar" : "en";
   const parts = [
@@ -75,6 +77,12 @@ export function buildAudioCacheKey({
     `pv=${preprocessingVersion || "1.0.0"}`,
     `th=${fastHashHex(normalizedText || "")}`,
   ];
+  if (diacritizedByLibtashkeel) {
+    parts.push("tk=lt1");
+  }
+  if (typeof steps === "number" && Number.isFinite(steps) && steps > 0) {
+    parts.push(`st=${Math.round(steps)}`);
+  }
   if (speedBakedIntoAudio) {
     parts.push(`spd=${Number(speed || 1).toFixed(2)}`);
   }
@@ -162,6 +170,31 @@ export async function evictAudioCacheIfNeeded(maxBytes = DEFAULT_MAX_CACHE_BYTES
     });
   } catch {
     /* ignore */
+  }
+}
+
+export async function clearModelAudioCache(modelId) {
+  if (!hasIdb() || !modelId) return 0;
+  try {
+    const db = await openAudioCacheDb();
+    const rows = await new Promise((resolve, reject) => {
+      const tx = db.transaction(CLIPS_STORE, "readonly");
+      const req = tx.objectStore(CLIPS_STORE).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+    const targets = rows.filter((row) => row.modelId === modelId || String(row.cacheKey || "").startsWith(`m=${modelId}|`));
+    if (!targets.length) return 0;
+    await new Promise((resolve) => {
+      const tx = db.transaction(CLIPS_STORE, "readwrite");
+      const store = tx.objectStore(CLIPS_STORE);
+      for (const row of targets) store.delete(row.cacheKey);
+      tx.oncomplete = resolve;
+      tx.onerror = resolve;
+    });
+    return targets.length;
+  } catch {
+    return 0;
   }
 }
 

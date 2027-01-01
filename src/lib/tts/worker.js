@@ -1,18 +1,26 @@
-// Dedicated Web Worker for on-device ONNX Runtime Web neural TTS synthesis.
-// Supports WebGPU (preferred for FP16/FP32) with automatic WASM fallback.
-// Reads model weights directly from OPFS (or IndexedDB chunk store) inside the worker
-// so 300MB+ ONNX weights are never duplicated across postMessage channels.
-// Use `ort.all.min.mjs` (loads `ort-wasm-simd-threaded.jsep.{mjs,wasm}`),
-// NOT `webgpu` (which in v1.31.1 hardcodes `asyncify.wasm`, a reduced
-// build missing `int16` Cast(13) kernels needed by F5_Preprocess_int8 / F5_Decode_int8).
-// Loaded dynamically from pinned jsDelivr CDN so `onnxruntime-web` (144 MB) stays out of the app build.
+// Dedicated Web Worker for Sakina local neural TTS & Arabic diacritic restoration.
+// Dynamically loads ONNX Runtime Web from pinned jsDelivr CDN so `onnxruntime-web` (144 MB)
+// stays out of the app build while keeping full SIMD + multi-threaded WASM (JSEP) + WebGPU support.
+// Dispatches to:
+//   - supertonic-3-int8 (4-graph flow matching, 44.1 kHz, AR & EN, M1-M5)
+//   - piper-ar-clartts  (VITS Classical Arabic male, 22.05 kHz, via eSpeak-NG WASM)
+//   - piper-en-joe      (VITS US English male, 22.05 kHz, via eSpeak-NG WASM)
+//   - tiny-voca-ar-v2.1 (rule-based MSA frontend + 1 graph, 24 kHz, am6/sm3/nm2/pm2)
+//   - nabra-7m-ar       (optional female Kokoro-distilled Arabic FP16, 24 kHz, af_msa)
+//   - libtashkeel-v1    (4.79 MB Arabic auto-tashkeel ONNX preprocessor, AR only)
 import { chunkSpeechText } from "./normalize.js";
 import {
   buildSessionCacheKey,
+  normalizeSupertonicSteps,
   resolveBackendPlan,
   resolveEffectiveThreads,
   shouldEnableCpuArena,
 } from "./computePolicy.js";
+import { parseSupertonicStyle, synthesizeSupertonicChunk } from "./providers/supertonic.js";
+import { synthesizeTinyVocaArabicChunk } from "./providers/tiny-voca-ar.js";
+import { synthesizePiperChunk } from "./providers/piper.js";
+import { synthesizeNabraChunk } from "./providers/nabra.js";
+import { diacritizeWithLibtashkeel } from "./providers/libtashkeel.js";
 
 const ORT_VERSION = "1.31.1";
 const ORT_CDN_BASE = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/`;
@@ -21,7 +29,6 @@ const MODEL_DB_NAME = "sakina.tts.models";
 const MODEL_DB_VERSION = 1;
 const FILE_CHUNK_STORE = "file_chunks";
 const OPFS_ROOT_DIR = "sakina-tts-models";
-const HOP_LENGTH = 256;
 
 let ortInstance = null;
 let ortLoadPromise = null;
@@ -53,6 +60,7 @@ async function getOrt() {
 
 const cancelledRequests = new Set();
 let cachedModel = null;
+let cachedLibtashkeel = null;
 let workerQueue = Promise.resolve();
 
 function postEvent(payload, transfer = []) {
@@ -109,111 +117,6 @@ async function readModelBytes(modelId, fileName) {
   }
 }
 
-function parseWavMono(buffer, targetSampleRate = 24000) {
-  const view = new DataView(buffer);
-  if (view.byteLength < 44) throw new Error("Reference WAV file is truncated.");
-  const riff = String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
-  const wave = String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
-  if (riff !== "RIFF" || wave !== "WAVE") {
-    throw new Error("Reference audio is not a valid RIFF/WAVE file.");
-  }
-
-  let offset = 12;
-  let audioFormat = 1;
-  let numChannels = 1;
-  let sampleRate = 24000;
-  let bitsPerSample = 16;
-  let dataOffset = -1;
-  let dataSize = 0;
-
-  while (offset + 8 <= view.byteLength) {
-    const id = String.fromCharCode(
-      view.getUint8(offset),
-      view.getUint8(offset + 1),
-      view.getUint8(offset + 2),
-      view.getUint8(offset + 3)
-    );
-    const chunkSize = view.getUint32(offset + 4, true);
-    const chunkStart = offset + 8;
-    if (id === "fmt " && chunkSize >= 16) {
-      audioFormat = view.getUint16(chunkStart, true);
-      numChannels = view.getUint16(chunkStart + 2, true);
-      sampleRate = view.getUint32(chunkStart + 4, true);
-      bitsPerSample = view.getUint16(chunkStart + 14, true);
-    } else if (id === "data") {
-      dataOffset = chunkStart;
-      dataSize = Math.min(chunkSize, view.byteLength - chunkStart);
-      break;
-    }
-    offset = chunkStart + chunkSize + (chunkSize & 1);
-  }
-
-  if (dataOffset < 0 || dataSize <= 0) {
-    throw new Error("Reference WAV contains no audio data chunk.");
-  }
-
-  const bytesPerSample = bitsPerSample / 8;
-  const frameSize = bytesPerSample * numChannels;
-  const frameCount = Math.floor(dataSize / frameSize);
-  const mono = new Float32Array(frameCount);
-
-  for (let i = 0; i < frameCount; i += 1) {
-    let sum = 0;
-    for (let ch = 0; ch < numChannels; ch += 1) {
-      const pos = dataOffset + i * frameSize + ch * bytesPerSample;
-      let sample = 0;
-      if (audioFormat === 3 && bitsPerSample === 32) {
-        sample = view.getFloat32(pos, true);
-      } else if (bitsPerSample === 16) {
-        sample = view.getInt16(pos, true) / 32768;
-      } else if (bitsPerSample === 24) {
-        const b0 = view.getUint8(pos);
-        const b1 = view.getUint8(pos + 1);
-        const b2 = view.getInt8(pos + 2);
-        sample = ((b2 << 16) | (b1 << 8) | b0) / 8388608;
-      } else if (bitsPerSample === 32) {
-        sample = view.getInt32(pos, true) / 2147483648;
-      } else {
-        throw new Error(`Unsupported WAV PCM format (${audioFormat}, ${bitsPerSample}-bit).`);
-      }
-      sum += sample;
-    }
-    mono[i] = sum / numChannels;
-  }
-
-  if (sampleRate === targetSampleRate) {
-    return mono;
-  }
-
-  const outLen = Math.max(1, Math.round((frameCount * targetSampleRate) / sampleRate));
-  const resampled = new Float32Array(outLen);
-  const ratio = (frameCount - 1) / Math.max(outLen - 1, 1);
-  for (let i = 0; i < outLen; i += 1) {
-    const srcIdx = i * ratio;
-    const lo = Math.floor(srcIdx);
-    const hi = Math.min(frameCount - 1, lo + 1);
-    const frac = srcIdx - lo;
-    resampled[i] = mono[lo] * (1 - frac) + mono[hi] * frac;
-  }
-  return resampled;
-}
-
-function normalizeRms(samples, targetRms = 0.15) {
-  if (!targetRms || !samples.length) return samples;
-  let sumSq = 0;
-  for (let i = 0; i < samples.length; i += 1) {
-    sumSq += samples[i] * samples[i];
-  }
-  const rms = Math.sqrt(sumSq / samples.length);
-  if (rms <= 1e-6 || rms >= targetRms) return samples;
-  const gain = targetRms / rms;
-  const scaled = new Float32Array(samples.length);
-  for (let i = 0; i < samples.length; i += 1) {
-    scaled[i] = Math.max(-1, Math.min(1, samples[i] * gain));
-  }
-  return scaled;
-}
-
 function encodeWavPcm16(samples, sampleRate = 24000) {
   let peak = 0;
   for (let i = 0; i < samples.length; i += 1) {
@@ -225,7 +128,6 @@ function encodeWavPcm16(samples, sampleRate = 24000) {
   const dataBytes = samples.length * 2;
   const buffer = new ArrayBuffer(44 + dataBytes);
   const view = new DataView(buffer);
-
   const writeStr = (off, str) => {
     for (let i = 0; i < str.length; i += 1) view.setUint8(off + i, str.charCodeAt(i));
   };
@@ -235,8 +137,8 @@ function encodeWavPcm16(samples, sampleRate = 24000) {
   writeStr(8, "WAVE");
   writeStr(12, "fmt ");
   view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // Mono
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
   view.setUint32(24, sampleRate, true);
   view.setUint32(28, sampleRate * 2, true);
   view.setUint16(32, 2, true);
@@ -256,7 +158,7 @@ function encodeWavPcm16(samples, sampleRate = 24000) {
 function concatWaveformsWithFade(chunks, sampleRate = 24000) {
   if (!chunks.length) return new Float32Array(0);
   if (chunks.length === 1) return chunks[0];
-  const pauseSamples = Math.round(sampleRate * 0.14);
+  const pauseSamples = Math.round(sampleRate * 0.12);
   let total = 0;
   for (let i = 0; i < chunks.length; i += 1) {
     total += chunks[i].length;
@@ -264,7 +166,7 @@ function concatWaveformsWithFade(chunks, sampleRate = 24000) {
   }
   const out = new Float32Array(total);
   let offset = 0;
-  const edgeFade = Math.min(120, Math.floor(sampleRate * 0.005));
+  const edgeFade = Math.min(160, Math.floor(sampleRate * 0.004));
   for (let i = 0; i < chunks.length; i += 1) {
     const c = chunks[i];
     out.set(c, offset);
@@ -276,50 +178,6 @@ function concatWaveformsWithFade(chunks, sampleRate = 24000) {
     offset += c.length + (i < chunks.length - 1 ? pauseSamples : 0);
   }
   return out;
-}
-
-function tokenizeText(phonemeIdMap, text) {
-  const ids = [];
-  for (const ch of String(text || "")) {
-    const entry = phonemeIdMap[ch];
-    if (Array.isArray(entry) && entry.length) {
-      ids.push(Number(entry[0]));
-    } else if (typeof entry === "number") {
-      ids.push(entry);
-    } else if (/\s/.test(ch) && phonemeIdMap[" "] !== undefined) {
-      const sp = phonemeIdMap[" "];
-      ids.push(Array.isArray(sp) ? Number(sp[0]) : Number(sp));
-    }
-  }
-  return ids;
-}
-
-function buildF5InputIds(phonemeIdMap, refTranscript, genText) {
-  const trimmedRef = String(refTranscript || "").trimEnd();
-  const refTokens = tokenizeText(phonemeIdMap, trimmedRef);
-  const endSuffix = trimmedRef.endsWith("。") ? " " : trimmedRef.endsWith(".") ? "  " : ".  ";
-  const suffixTokens = tokenizeText(phonemeIdMap, endSuffix);
-
-  let cleanGen = String(genText || "").trim();
-  if (cleanGen && !/[.!?؟؛\s]$/.test(cleanGen)) {
-    cleanGen = `${cleanGen}.`;
-  }
-  const genTokens = tokenizeText(phonemeIdMap, cleanGen);
-  return {
-    refIds: [...refTokens, ...suffixTokens],
-    genIds: genTokens,
-    allIds: Int32Array.from([...refTokens, ...suffixTokens, ...genTokens]),
-  };
-}
-
-function getMetadataType(session, inputName) {
-  const meta = session?.inputMetadata;
-  if (!meta) return "";
-  if (Array.isArray(meta)) {
-    const found = meta.find((m) => m?.name === inputName);
-    return String(found?.type || "").toLowerCase();
-  }
-  return String(meta[inputName]?.type || "").toLowerCase();
 }
 
 async function createOrtSession(ort, bytes, preferredProviders, { useCpuArena = false, fileName = "model.onnx" } = {}) {
@@ -344,15 +202,43 @@ async function createOrtSession(ort, bytes, preferredProviders, { useCpuArena = 
 }
 
 async function loadSessionFromStorage(ort, modelId, fileName, preferredProviders, useCpuArena) {
-  const bytes = new Uint8Array(await readModelBytes(modelId, fileName));
+  const raw = await readModelBytes(modelId, fileName);
+  const bytes = new Uint8Array(raw);
   return createOrtSession(ort, bytes, preferredProviders, { useCpuArena, fileName });
 }
 
-function disposeTensor(tensor) {
+async function releaseCachedModel() {
+  if (!cachedModel) return;
+  const m = cachedModel;
+  cachedModel = null;
+  await Promise.allSettled([
+    m.session?.release?.(),
+    m.durationPredictor?.release?.(),
+    m.textEncoder?.release?.(),
+    m.vectorEstimator?.release?.(),
+    m.vocoder?.release?.(),
+  ]);
+}
+
+async function releaseCachedLibtashkeel() {
+  if (!cachedLibtashkeel) return;
+  const lt = cachedLibtashkeel;
+  cachedLibtashkeel = null;
+  await Promise.allSettled([lt.session?.release?.()]);
+}
+
+async function ensureLibtashkeelLoaded(ort) {
+  if (cachedLibtashkeel?.session) return cachedLibtashkeel;
   try {
-    tensor?.dispose?.();
+    const raw = await readModelBytes("libtashkeel-v1", "model.onnx");
+    const init = await createOrtSession(ort, new Uint8Array(raw), [["wasm"]], {
+      useCpuArena: true,
+      fileName: "libtashkeel/model.onnx",
+    });
+    cachedLibtashkeel = { ort, session: init.session };
+    return cachedLibtashkeel;
   } catch {
-    /* ignore dispose error on already-freed tensor */
+    return null;
   }
 }
 
@@ -375,298 +261,173 @@ async function ensureModelLoaded({ modelId, modelSpec, preferredBackend, request
     hasWebGpu,
   });
 
-  const sessionCacheKey = buildSessionCacheKey({
+  const cacheKey = buildSessionCacheKey({
     modelId,
     desiredBackend: backendPlan.desired,
     activeThreads: threadPlan.activeThreads,
     useCpuArena,
   });
 
-  if (cachedModel && cachedModel.cacheKey === sessionCacheKey) {
+  if (cachedModel && cachedModel.cacheKey === cacheKey) {
     return cachedModel;
   }
 
-  if (cachedModel) {
-    await Promise.allSettled([
-      cachedModel.preprocess?.release?.(),
-      cachedModel.transformer?.release?.(),
-      cachedModel.decode?.release?.(),
-    ]);
-    cachedModel = null;
-  }
-
+  await releaseCachedModel();
   ort.env.wasm.numThreads = threadPlan.activeThreads;
 
-  postEvent({ type: "progress", requestId, phase: "loading-model", step: 0, totalSteps: 4 });
+  const decoder = new TextDecoder();
 
-  const configBuf = await readModelBytes(modelId, "config.json");
-  const config = JSON.parse(new TextDecoder().decode(configBuf));
+  if (modelSpec.engine === "supertonic") {
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 0, totalSteps: 5 });
 
-  const refSpec = modelSpec.files.find((f) => f.role === "reference");
-  const preSpec = modelSpec.files.find((f) => f.role === "preprocess");
-  const trSpec = modelSpec.files.find((f) => f.role === "transformer");
-  const decSpec = modelSpec.files.find((f) => f.role === "decode");
+    const [cfgBuf, idxBuf] = await Promise.all([
+      readModelBytes(modelId, "tts.json"),
+      readModelBytes(modelId, "unicode_indexer.json"),
+    ]);
+    const config = JSON.parse(decoder.decode(cfgBuf));
+    const indexer = JSON.parse(decoder.decode(idxBuf));
 
-  if (!refSpec || !preSpec || !trSpec || !decSpec) {
-    throw new Error(`Incomplete ONNX file specification for ${modelId}.`);
+    const styleFiles = (modelSpec.files || []).filter((f) => f.role === "style");
+    const styles = {};
+    for (const sf of styleFiles) {
+      const sBuf = await readModelBytes(modelId, sf.name);
+      styles[sf.voiceId || sf.name.replace(/\.json$/i, "")] = parseSupertonicStyle(
+        JSON.parse(decoder.decode(sBuf))
+      );
+    }
+
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 1, totalSteps: 5, fileName: "duration_predictor.onnx" });
+    const dpInit = await loadSessionFromStorage(ort, modelId, "duration_predictor.onnx", backendPlan.ioProviders, useCpuArena);
+
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 2, totalSteps: 5, fileName: "text_encoder.onnx" });
+    const encInit = await loadSessionFromStorage(ort, modelId, "text_encoder.onnx", backendPlan.transformerProviders, useCpuArena);
+
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 3, totalSteps: 5, fileName: "vector_estimator.onnx" });
+    const vecInit = await loadSessionFromStorage(ort, modelId, "vector_estimator.onnx", backendPlan.transformerProviders, useCpuArena);
+
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 4, totalSteps: 5, fileName: "vocoder.onnx" });
+    const vocInit = await loadSessionFromStorage(ort, modelId, "vocoder.onnx", backendPlan.transformerProviders, useCpuArena);
+
+    cachedModel = {
+      cacheKey,
+      modelId,
+      engine: "supertonic",
+      ort,
+      requestedBackend: backendPlan.override,
+      activeBackend: vecInit.provider,
+      activeThreads: threadPlan.activeThreads,
+      requestedThreads: threadPlan.requestedThreads,
+      cpuArenaEnabled: useCpuArena,
+      crossOriginIsolated,
+      sampleRate: Number(config?.ae?.sample_rate || 44100),
+      config,
+      indexer,
+      styles,
+      durationPredictor: dpInit.session,
+      textEncoder: encInit.session,
+      vectorEstimator: vecInit.session,
+      vocoder: vocInit.session,
+    };
+    return cachedModel;
   }
 
-  const targetSampleRate = config?.audio?.sample_rate || modelSpec.reference?.sampleRate || 24000;
-  const targetRms = config?.inference?.target_rms ?? 0.15;
-  const refWavBuf = await readModelBytes(modelId, refSpec.name);
-  const rawRefSamples = parseWavMono(refWavBuf, targetSampleRate);
-  const refSamples = normalizeRms(rawRefSamples, targetRms);
+  if (modelSpec.engine === "piper") {
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 0, totalSteps: 2, fileName: "model.onnx.json" });
+    const cfgBuf = await readModelBytes(modelId, "model.onnx.json");
+    const config = JSON.parse(decoder.decode(cfgBuf));
 
-  const transformerProviders = backendPlan.transformerProviders;
-  const ioProviders = backendPlan.ioProviders; // tiny pre/post graphs run cleanly on WASM
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 1, totalSteps: 2, fileName: "model.onnx" });
+    const init = await loadSessionFromStorage(ort, modelId, "model.onnx", backendPlan.transformerProviders, useCpuArena);
 
-  postEvent({
-    type: "progress",
-    requestId,
-    phase: "loading-model",
-    step: 1,
-    totalSteps: 4,
-    fileName: preSpec.name,
-  });
-  const preInit = await loadSessionFromStorage(ort, modelId, preSpec.name, ioProviders, useCpuArena);
+    cachedModel = {
+      cacheKey,
+      modelId,
+      engine: "piper",
+      ort,
+      requestedBackend: backendPlan.override,
+      activeBackend: init.provider,
+      activeThreads: threadPlan.activeThreads,
+      requestedThreads: threadPlan.requestedThreads,
+      cpuArenaEnabled: useCpuArena,
+      crossOriginIsolated,
+      sampleRate: Number(config?.audio?.sample_rate || 22050),
+      config,
+      session: init.session,
+    };
+    return cachedModel;
+  }
 
-  postEvent({
-    type: "progress",
-    requestId,
-    phase: "loading-model",
-    step: 2,
-    totalSteps: 4,
-    fileName: trSpec.name,
-  });
-  const trInit = await loadSessionFromStorage(ort, modelId, trSpec.name, transformerProviders, useCpuArena);
+  if (modelSpec.engine === "nabra") {
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 0, totalSteps: 3, fileName: "config.json" });
+    const cfgBuf = await readModelBytes(modelId, "config.json");
+    const config = JSON.parse(decoder.decode(cfgBuf));
 
-  postEvent({
-    type: "progress",
-    requestId,
-    phase: "loading-model",
-    step: 3,
-    totalSteps: 4,
-    fileName: decSpec.name,
-  });
-  const decInit = await loadSessionFromStorage(ort, modelId, decSpec.name, ioProviders, useCpuArena);
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 1, totalSteps: 3, fileName: "af_msa.bin" });
+    const voiceBuf = await readModelBytes(modelId, "af_msa.bin");
+    const voicePack = new Float32Array(voiceBuf);
+
+    postEvent({ type: "progress", requestId, phase: "loading-model", step: 2, totalSteps: 3, fileName: "model_fp16.onnx" });
+    const init = await loadSessionFromStorage(ort, modelId, "model_fp16.onnx", backendPlan.transformerProviders, useCpuArena);
+
+    cachedModel = {
+      cacheKey,
+      modelId,
+      engine: "nabra",
+      ort,
+      requestedBackend: backendPlan.override,
+      activeBackend: init.provider,
+      activeThreads: threadPlan.activeThreads,
+      requestedThreads: threadPlan.requestedThreads,
+      cpuArenaEnabled: useCpuArena,
+      crossOriginIsolated,
+      sampleRate: 24000,
+      config,
+      voicePack,
+      session: init.session,
+    };
+    return cachedModel;
+  }
+
+  // Tiny-Voca Arabic v2.1 (single 21.4 MB ONNX graph, 24 kHz)
+  postEvent({ type: "progress", requestId, phase: "loading-model", step: 0, totalSteps: 2, fileName: "model.json" });
+  const cfgBuf = await readModelBytes(modelId, "model.json");
+  const config = JSON.parse(decoder.decode(cfgBuf));
+
+  postEvent({ type: "progress", requestId, phase: "loading-model", step: 1, totalSteps: 2, fileName: "model.onnx" });
+  const init = await loadSessionFromStorage(ort, modelId, "model.onnx", backendPlan.transformerProviders, useCpuArena);
 
   cachedModel = {
-    cacheKey: sessionCacheKey,
+    cacheKey,
     modelId,
+    engine: modelSpec.engine,
     ort,
     requestedBackend: backendPlan.override,
-    activeBackend: trInit.provider,
+    activeBackend: init.provider,
     activeThreads: threadPlan.activeThreads,
     requestedThreads: threadPlan.requestedThreads,
     cpuArenaEnabled: useCpuArena,
     crossOriginIsolated,
+    sampleRate: Number(config?.sample_rate || 24000),
     config,
-    sampleRate: targetSampleRate,
-    nfe: Number(config?.inference?.nfe || 32),
-    refSamples,
-    refTranscript: modelSpec.reference?.transcript || "",
-    preprocess: preInit.session,
-    transformer: trInit.session,
-    decode: decInit.session,
+    session: init.session,
   };
   return cachedModel;
 }
 
-function makeAudioTensor(ort, refSamples, dtype) {
-  if (dtype === "int16") {
-    const pcm = new Int16Array(refSamples.length);
-    for (let i = 0; i < refSamples.length; i += 1) {
-      pcm[i] = Math.max(-32768, Math.min(32767, Math.round(refSamples[i] * 32767)));
-    }
-    return new ort.Tensor("int16", pcm, [1, 1, pcm.length]);
-  }
-  return new ort.Tensor("float32", refSamples, [1, 1, refSamples.length]);
-}
-
-async function runF5Chunk({ model, genText, speed, requestId, chunkIndex, totalChunks }) {
-  const { ort, config, preprocess, transformer, decode, refSamples, refTranscript, nfe } = model;
-  const phonemeMap = config?.phoneme_id_map || {};
-  const { refIds, genIds, allIds } = buildF5InputIds(phonemeMap, refTranscript, genText);
-  if (!genIds.length) {
-    return new Float32Array(0);
-  }
-
-  const safeSpeed = Math.max(0.5, Math.min(2.0, Number(speed) || 1.0));
-  const refAudioFrames = Math.floor(refSamples.length / HOP_LENGTH) + 1;
-  const genDurationFrames = Math.floor((refAudioFrames / Math.max(refIds.length, 1)) * genIds.length / safeSpeed);
-  const maxDurationVal = BigInt(Math.max(refAudioFrames + 8, refAudioFrames + genDurationFrames));
-
-  const preInputNames = preprocess.inputNames || ["audio", "text_ids", "max_duration"];
-  const audioName = preInputNames[0] || "audio";
-  const textIdsName = preInputNames[1] || "text_ids";
-  const maxDurName = preInputNames[2] || "max_duration";
-
-  const audioMetaType = getMetadataType(preprocess, audioName);
-  const textMetaType = getMetadataType(preprocess, textIdsName);
-  const durMetaType = getMetadataType(preprocess, maxDurName);
-
-  const primaryAudioType = audioMetaType.includes("float") ? "float32" : "int16";
-  const textTensor = textMetaType.includes("int64")
-    ? new ort.Tensor("int64", BigInt64Array.from(allIds, (x) => BigInt(x)), [1, allIds.length])
-    : new ort.Tensor("int32", allIds, [1, allIds.length]);
-  const durTensor = durMetaType.includes("int32")
-    ? new ort.Tensor("int32", Int32Array.from([Number(maxDurationVal)]), [1])
-    : new ort.Tensor("int64", BigInt64Array.from([maxDurationVal]), [1]);
-
-  let preOutputs;
-  try {
-    preOutputs = await preprocess.run({
-      [audioName]: makeAudioTensor(ort, refSamples, primaryAudioType),
-      [textIdsName]: textTensor,
-      [maxDurName]: durTensor,
-    });
-  } catch (err) {
-    // Retry once if export expects float32 vs int16 audio when inputMetadata is empty
-    const altAudioType = primaryAudioType === "int16" ? "float32" : "int16";
-    if (/type|int16|float/i.test(String(err?.message || ""))) {
-      preOutputs = await preprocess.run({
-        [audioName]: makeAudioTensor(ort, refSamples, altAudioType),
-        [textIdsName]: textTensor,
-        [maxDurName]: durTensor,
-      });
-    } else {
-      throw err;
-    }
-  }
-
-  const preOutNames = preprocess.outputNames;
-  const trInputNames = transformer.inputNames;
-  const trOutNames = transformer.outputNames;
-
-  // Determine which F5 ONNX contract this export uses (6-input name-bound vs 8-input positional)
-  const isNameBound = trInputNames.length === 6 && !trInputNames.includes("rope_cos_q");
-  let denoisedTensor = null;
-  let ownedDenoised = false;
-  let decOut = null;
-
-  try {
-    if (isNameBound) {
-      const stepInputName = trInputNames.find((name) => !(name in preOutputs)) || "time_step";
-      const stepMetaType = getMetadataType(transformer, stepInputName);
-      const useInt64Step = stepMetaType.includes("int64");
-      const stateInputName = trInputNames[0];
-      const feed = {};
-      for (const name of trInputNames) {
-        if (name !== stepInputName && preOutputs[name]) {
-          feed[name] = preOutputs[name];
-        }
-      }
-      const metaNfe = Number(transformer?.modelMetadata?.customMetadataMap?.nfe_step || nfe);
-      const steps = Number.isFinite(metaNfe) && metaNfe > 0 ? metaNfe : nfe;
-
-      for (let step = 0; step < steps; step += 1) {
-        if (cancelledRequests.has(requestId)) {
-          throw new DOMException("Synthesis cancelled", "AbortError");
-        }
-        const stepTensor = useInt64Step
-          ? new ort.Tensor("int64", BigInt64Array.from([BigInt(step)]), [1])
-          : new ort.Tensor("int32", Int32Array.from([step]), [1]);
-        feed[stepInputName] = stepTensor;
-        const prevState = feed[stateInputName];
-        const stepOut = await transformer.run(feed);
-        disposeTensor(stepTensor);
-        if (ownedDenoised && prevState !== preOutputs[stateInputName]) {
-          disposeTensor(prevState);
-        }
-        feed[stateInputName] = stepOut[trOutNames[0]];
-        ownedDenoised = true;
-        postEvent({
-          type: "progress",
-          requestId,
-          phase: "ode",
-          step: step + 1,
-          totalSteps: steps,
-          chunkIndex,
-          totalChunks,
-        });
-      }
-      denoisedTensor = feed[stateInputName];
-    } else {
-      // 8-input positional contract (OpenVoiceOS / DakeQQ default export)
-      let noise = preOutputs[preOutNames[0]];
-      const ropeCosQ = preOutputs[preOutNames[1]];
-      const ropeSinQ = preOutputs[preOutNames[2]];
-      const ropeCosK = preOutputs[preOutNames[3]];
-      const ropeSinK = preOutputs[preOutNames[4]];
-      const catMelText = preOutputs[preOutNames[5]];
-      const catMelTextDrop = preOutputs[preOutNames[6]];
-      const stepType = getMetadataType(transformer, trInputNames[7]);
-      let timeStep = stepType.includes("int64")
-        ? new ort.Tensor("int64", BigInt64Array.from([0n]), [1])
-        : new ort.Tensor("int32", Int32Array.from([0]), [1]);
-      let ownedStep = true;
-
-      const steps = Math.max(nfe - 1, 1);
-      for (let step = 0; step < steps; step += 1) {
-        if (cancelledRequests.has(requestId)) {
-          if (ownedStep) disposeTensor(timeStep);
-          throw new DOMException("Synthesis cancelled", "AbortError");
-        }
-        const feed = {
-          [trInputNames[0]]: noise,
-          [trInputNames[1]]: ropeCosQ,
-          [trInputNames[2]]: ropeSinQ,
-          [trInputNames[3]]: ropeCosK,
-          [trInputNames[4]]: ropeSinK,
-          [trInputNames[5]]: catMelText,
-          [trInputNames[6]]: catMelTextDrop,
-          [trInputNames[7]]: timeStep,
-        };
-        const prevNoise = noise;
-        const prevStep = timeStep;
-        const stepOut = await transformer.run(feed);
-        noise = stepOut[trOutNames[0]];
-        timeStep = stepOut[trOutNames[1]];
-        if (ownedDenoised) disposeTensor(prevNoise);
-        if (ownedStep) disposeTensor(prevStep);
-        ownedDenoised = true;
-        ownedStep = true;
-        postEvent({
-          type: "progress",
-          requestId,
-          phase: "ode",
-          step: step + 1,
-          totalSteps: steps,
-          chunkIndex,
-          totalChunks,
-        });
-      }
-      if (ownedStep) disposeTensor(timeStep);
-      denoisedTensor = noise;
-    }
-
-    // Decode
-    const decInputNames = decode.inputNames || ["denoised", "ref_signal_len"];
-    const decFeed = {};
-    for (const name of decInputNames) {
-      if (preOutputs[name]) decFeed[name] = preOutputs[name];
-      else decFeed[name] = denoisedTensor;
-    }
-    decOut = await decode.run(decFeed);
-    const rawAudio = decOut[decode.outputNames[0]];
-
-    if (rawAudio.data instanceof Int16Array) {
-      const out = new Float32Array(rawAudio.data.length);
-      for (let i = 0; i < rawAudio.data.length; i += 1) {
-        out[i] = rawAudio.data[i] / 32768.0;
-      }
-      return out;
-    }
-    return new Float32Array(rawAudio.data);
-  } finally {
-    if (ownedDenoised) disposeTensor(denoisedTensor);
-    for (const t of Object.values(preOutputs || {})) disposeTensor(t);
-    for (const t of Object.values(decOut || {})) disposeTensor(t);
-  }
-}
-
 async function handleSynthesize(msg) {
-  const { requestId, modelId, modelSpec, text, speed, preferredBackend, requestedThreads } = msg;
+  const {
+    requestId,
+    modelId,
+    voiceId,
+    modelSpec,
+    text,
+    lang = "ar",
+    speed = 1.0,
+    steps = null,
+    useLibtashkeel = false,
+    preferredBackend,
+    requestedThreads,
+  } = msg;
   cancelledRequests.delete(requestId);
 
   const loadStartedAt = performance.now();
@@ -677,34 +438,112 @@ async function handleSynthesize(msg) {
     requestedThreads,
     requestId,
   });
+
+  // Optional in-memory Arabic diacritic restoration (non-Quranic text only, skips if already diacritized)
+  let effectiveText = String(text ?? "");
+  let tashkeelApplied = false;
+  if (useLibtashkeel && lang === "ar") {
+    const lt = await ensureLibtashkeelLoaded(model.ort);
+    if (lt?.session) {
+      postEvent({ type: "progress", requestId, phase: "tashkeel" });
+      const res = await diacritizeWithLibtashkeel({
+        ort: lt.ort,
+        session: lt.session,
+        text: effectiveText,
+      });
+      if (res.applied && res.text) {
+        effectiveText = res.text;
+        tashkeelApplied = true;
+      }
+    }
+  }
+
   const modelLoadTimeMs = Math.max(0, Math.round(performance.now() - loadStartedAt));
   if (cancelledRequests.has(requestId)) {
     throw new DOMException("Synthesis cancelled", "AbortError");
   }
 
   const startedAt = performance.now();
-  const chunks = chunkSpeechText(text, 145);
+  const maxChars =
+    model.engine === "supertonic"
+      ? 220
+      : model.engine === "piper" || model.engine === "nabra"
+        ? 300
+        : 180;
+  const chunks = chunkSpeechText(effectiveText, maxChars);
   if (!chunks.length) {
     throw new Error("No speakable non-Quran text remained after normalization.");
   }
 
+  const isCancelled = () => cancelledRequests.has(requestId);
+  const effectiveSteps = model.engine === "supertonic" ? normalizeSupertonicSteps(steps) : null;
   const pcmParts = [];
+
   for (let i = 0; i < chunks.length; i += 1) {
-    if (cancelledRequests.has(requestId)) {
-      throw new DOMException("Synthesis cancelled", "AbortError");
+    if (isCancelled()) throw new DOMException("Synthesis cancelled", "AbortError");
+    let part = new Float32Array(0);
+
+    if (model.engine === "supertonic") {
+      part = await synthesizeSupertonicChunk({
+        ort: model.ort,
+        model,
+        voiceId: voiceId || modelSpec.defaultVoiceId || "M1",
+        text: chunks[i],
+        lang,
+        speed,
+        steps: effectiveSteps,
+        requestId,
+        chunkIndex: i + 1,
+        totalChunks: chunks.length,
+        isCancelled,
+        onProgress: (p) => postEvent(p),
+      });
+    } else if (model.engine === "piper") {
+      part = await synthesizePiperChunk({
+        ort: model.ort,
+        model,
+        text: chunks[i],
+        speed,
+        requestId,
+        chunkIndex: i + 1,
+        totalChunks: chunks.length,
+        onProgress: (p) => postEvent(p),
+      });
+    } else if (model.engine === "nabra") {
+      part = await synthesizeNabraChunk({
+        ort: model.ort,
+        model,
+        text: chunks[i],
+        speed,
+        requestId,
+        chunkIndex: i + 1,
+        totalChunks: chunks.length,
+        onProgress: (p) => postEvent(p),
+      });
+    } else if (model.engine === "tiny-voca-ar") {
+      part = await synthesizeTinyVocaArabicChunk({
+        ort: model.ort,
+        model,
+        voiceId: voiceId || modelSpec.defaultVoiceId || "am6",
+        text: chunks[i],
+        speed,
+        requestId,
+        chunkIndex: i + 1,
+        totalChunks: chunks.length,
+        onProgress: (p) => postEvent(p),
+      });
+    } else {
+      throw new Error(`Unsupported neural TTS engine: ${model.engine}`);
     }
-    const part = await runF5Chunk({
-      model,
-      genText: chunks[i],
-      speed,
-      requestId,
-      chunkIndex: i + 1,
-      totalChunks: chunks.length,
-    });
+
     if (part.length) pcmParts.push(part);
   }
 
   const combined = concatWaveformsWithFade(pcmParts, model.sampleRate);
+  if (!combined.length) {
+    throw new Error("Model generated empty audio for this text.");
+  }
+
   const wavBuffer = encodeWavPcm16(combined, model.sampleRate);
   const synthTimeMs = Math.max(1, Math.round(performance.now() - startedAt));
   const audioDurationMs = Math.max(1, Math.round((combined.length / model.sampleRate) * 1000));
@@ -723,6 +562,9 @@ async function handleSynthesize(msg) {
       requestedThreads: model.requestedThreads,
       cpuArenaEnabled: model.cpuArenaEnabled,
       crossOriginIsolated: model.crossOriginIsolated,
+      steps: effectiveSteps,
+      tashkeelApplied,
+      diacritizedText: tashkeelApplied ? effectiveText : null,
       chunks: chunks.length,
     },
     [wavBuffer]
@@ -740,14 +582,7 @@ self.onmessage = (event) => {
 
   if (msg.type === "dispose") {
     workerQueue = workerQueue.then(async () => {
-      if (cachedModel) {
-        await Promise.allSettled([
-          cachedModel.preprocess?.release?.(),
-          cachedModel.transformer?.release?.(),
-          cachedModel.decode?.release?.(),
-        ]);
-        cachedModel = null;
-      }
+      await Promise.all([releaseCachedModel(), releaseCachedLibtashkeel()]);
       postEvent({ type: "disposed", requestId: msg.requestId });
     });
     return;

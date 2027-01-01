@@ -8,6 +8,7 @@ import { Share } from "@capacitor/share";
 import { StatusBar, Style } from "@capacitor/status-bar";
 
 const SakinaTts = registerPlugin("SakinaTts");
+const SakinaOrtTts = registerPlugin("SakinaOrtTts");
 
 const PRAYER_CHANNEL_ID = "sakina-prayer-alerts";
 const IOS_NOTIFICATION_CAP = 64;
@@ -110,6 +111,40 @@ export async function initSakinaNativeBridge() {
       },
       async stop() {
         return SakinaTts.stop();
+      },
+    },
+
+    // Native Android ONNX Runtime TTS plugin (multi-threaded CPU / XNNPACK / NNAPI)
+    ortTts: {
+      async getCapabilities() {
+        return SakinaOrtTts.getCapabilities();
+      },
+      async getModelState(options) {
+        return SakinaOrtTts.getModelState(options);
+      },
+      async downloadModel(options) {
+        return SakinaOrtTts.downloadModel(options);
+      },
+      async cancelDownload(options) {
+        return SakinaOrtTts.cancelDownload(options);
+      },
+      async deleteModel(options) {
+        return SakinaOrtTts.deleteModel(options);
+      },
+      async synthesize(options) {
+        return SakinaOrtTts.synthesize(options);
+      },
+      async cancel(options) {
+        return SakinaOrtTts.cancel(options);
+      },
+      async dispose() {
+        return SakinaOrtTts.dispose();
+      },
+      onProgress(callback) {
+        const handlePromise = SakinaOrtTts.addListener("progress", callback);
+        return () => {
+          handlePromise?.then?.((h) => h.remove?.())?.catch?.(() => {});
+        };
       },
     },
 

@@ -1,23 +1,32 @@
 // Unified on-device narration engine for Sakina.
-// Interface: synthesize({ text, lang, voice, speed, isQuran, onProgress, onQuranPause, signal })
-// Hard rules enforced here:
-// - Never synthesize Quranic text (including ayahs quoted inside hadith/tafsir).
-// - Never mutate original religious text; normalize only an in-memory copy.
-// - Separate audio clip cache from model weights; key includes speed only if speed alters audio.
+// Supports Supertonic 3 INT8 (M1-M5), Piper Voices (Clartts AR male, Joe EN male),
+// Tiny-Voca Arabic v2.1 (am6/sm3/nm2/pm2), optional female Nabra-7M (af_msa),
+// optional libtashkeel Arabic diacritizer, optional pre-generated Hadith audio,
+// and explicit OS System Voice fallback.
+// Hard rules:
+// - Never synthesize or diacritize Quranic text (including ayahs quoted inside hadith/tafsir).
+// - Never mutate original religious text; normalize/diacritize only an in-memory copy.
+// - Never silently swap voices without caller opt-in.
 import { getTtsModel } from "./models.js";
+import { parseVoiceKey, formatVoiceKey } from "./voiceRegistry.js";
 import {
   PREPROCESSING_VERSION,
   normalizeForSpeechCopy,
   splitQuranProtectedSegments,
 } from "./normalize.js";
+import { isArabicDiacritized } from "./providers/libtashkeel.js";
 import { buildAudioCacheKey, getCachedAudioClip, putCachedAudioClip } from "./audioCache.js";
 import { getModelDownloadState } from "./modelStore.js";
 import { getModelGating } from "./gating.js";
 import { synthesizeWithWorker } from "./workerClient.js";
 import { speakWithSystemFallback, stopSystemFallback } from "./systemFallback.js";
+import { normalizeSupertonicSteps } from "./computePolicy.js";
+import { lookupPregeneratedHadithAudio } from "./pregenerated.js";
+import { createSentenceQueuePlayer, splitIntoSentences } from "./streamPlayer.js";
 
 let activeAudioCleanup = null;
 let activeNarrationStop = null;
+let activeQueueController = null;
 
 function resolveShortLang(lang, text) {
   if (lang) {
@@ -38,15 +47,16 @@ function readStoredVoicePrefs() {
 }
 
 export async function canUseNeuralModel(modelId) {
-  const spec = getTtsModel(modelId);
-  if (!spec || !spec.available || spec.engine === "system") {
+  const parsed = parseVoiceKey(modelId);
+  const spec = getTtsModel(parsed.modelId);
+  if (!spec || !spec.available || spec.engine === "system" || spec.isUtility) {
     return { ready: false, reason: "Model not available" };
   }
-  const dlState = await getModelDownloadState(modelId);
+  const dlState = await getModelDownloadState(spec.id);
   if (dlState.status !== "ready") {
     return { ready: false, reason: "Model weights not downloaded" };
   }
-  const gating = getModelGating(modelId);
+  const gating = getModelGating(spec.id);
   if (gating?.status === "unsupported") {
     return { ready: false, reason: gating.reason || "Unsupported on this device" };
   }
@@ -69,6 +79,8 @@ export async function synthesize({
   lang,
   voice,
   speed = 1,
+  steps = null,
+  autoTashkeel = null,
   isQuran = false,
   preferredBackend = null,
   requestedThreads = null,
@@ -79,15 +91,14 @@ export async function synthesize({
   const sourceText = String(text ?? "");
   const shortLang = resolveShortLang(lang, sourceText);
 
-  // 1. Absolute Quran guard — never synthesize Quranic ayahs or silently strip & stitch around them
+  // 1. Absolute Quran guard — never synthesize Quranic ayahs
   const segPlan = splitQuranProtectedSegments(sourceText, { isQuran });
   if (segPlan.isPureQuran) {
-    const pausePayload = {
+    onQuranPause?.({
       reason: "pure-quran",
       segment: segPlan.quranSegments[0],
       resumeRemaining: null,
-    };
-    onQuranPause?.(pausePayload);
+    });
     return {
       status: "blocked-quran",
       reason: "Quranic verses must be recited by a human reciter, never TTS.",
@@ -126,18 +137,17 @@ export async function synthesize({
   }
 
   const stored = readStoredVoicePrefs();
-  const chosenModelId =
-    voice ||
-    (shortLang === "ar" ? stored.ttsVoiceAr : stored.ttsVoiceEn) ||
-    "silma-v1-int8";
-  const modelSpec = getTtsModel(chosenModelId);
+  const rawVoice = voice || (shortLang === "ar" ? stored.ttsVoiceAr : stored.ttsVoiceEn);
+  const { modelId, voiceId } = parseVoiceKey(rawVoice);
+  const modelSpec = getTtsModel(modelId);
   const safeSpeed = Math.min(2.0, Math.max(0.5, Number(speed) || Number(stored.ttsSpeed) || 1));
 
   if (!modelSpec) {
     return {
       status: "neural-unavailable",
-      modelId: chosenModelId,
-      reason: `Unknown voice model: ${chosenModelId}`,
+      modelId,
+      voiceId,
+      reason: `Unknown voice model: ${modelId}`,
       lang: shortLang,
       normalizedText,
       speed: safeSpeed,
@@ -146,11 +156,11 @@ export async function synthesize({
     };
   }
 
-  // Explicit system voice selection
   if (modelSpec.engine === "system") {
     return {
       status: "system-required",
       modelId: "system",
+      voiceId: "default",
       lang: shortLang,
       normalizedText,
       speed: safeSpeed,
@@ -164,6 +174,7 @@ export async function synthesize({
     return {
       status: "neural-unavailable",
       modelId: modelSpec.id,
+      voiceId,
       reason: neuralCheck.reason,
       lang: shortLang,
       normalizedText,
@@ -173,16 +184,34 @@ export async function synthesize({
     };
   }
 
-  // 2. Audio cache lookup (separate IDB database, includes speed only when baked into audio)
+  const effectiveSteps =
+    modelSpec.engine === "supertonic"
+      ? normalizeSupertonicSteps(steps ?? stored.ttsSupertonicSteps)
+      : null;
+
+  // Check optional libtashkeel auto-diacritizer (non-Quranic Arabic text lacking diacritics)
+  const wantAutoTashkeel =
+    shortLang === "ar" &&
+    (autoTashkeel ?? (stored.ttsAutoTashkeel !== false)) &&
+    !isArabicDiacritized(normalizedText);
+  let willUseLibtashkeel = false;
+  if (wantAutoTashkeel) {
+    const ltState = await getModelDownloadState("libtashkeel-v1");
+    willUseLibtashkeel = ltState.status === "ready";
+  }
+
+  // 2. Persistent audio clip cache lookup
   const cacheKey = buildAudioCacheKey({
     modelId: modelSpec.id,
     modelVersion: modelSpec.version,
-    voice: modelSpec.id,
+    voice: formatVoiceKey(modelSpec.id, voiceId),
     lang: shortLang,
     normalizedText,
     preprocessingVersion: PREPROCESSING_VERSION,
     speed: safeSpeed,
     speedBakedIntoAudio: Boolean(modelSpec.speedBakedIntoAudio),
+    steps: effectiveSteps,
+    diacritizedByLibtashkeel: willUseLibtashkeel,
   });
 
   const cached = await getCachedAudioClip(cacheKey);
@@ -191,25 +220,33 @@ export async function synthesize({
       status: "ok",
       cached: true,
       modelId: modelSpec.id,
+      voiceId,
       lang: shortLang,
       normalizedText,
       wavBuffer: cached.wavBuffer,
-      sampleRate: cached.sampleRate || 24000,
+      sampleRate: cached.sampleRate || modelSpec.sampleRate || 24000,
       durationMs: cached.durationMs || 0,
       synthTimeMs: 0,
       rtf: 0,
       backend: "cache",
+      steps: effectiveSteps,
+      tashkeelApplied: willUseLibtashkeel,
+      diacritizedText: null,
       playbackRate: modelSpec.speedBakedIntoAudio ? 1 : safeSpeed,
       hasQuotedQuran: segPlan.hasQuran,
       segments: segPlan.segments,
     };
   }
 
-  // 3. On-device Web Worker ONNX synthesis
+  // 3. Dedicated on-device Web Worker synthesis
   const result = await synthesizeWithWorker({
     modelId: modelSpec.id,
+    voiceId,
+    lang: shortLang,
     text: normalizedText,
     speed: modelSpec.speedBakedIntoAudio ? safeSpeed : 1,
+    steps: effectiveSteps,
+    useLibtashkeel: willUseLibtashkeel,
     preferredBackend: preferredBackend ?? stored.ttsBackend ?? "auto",
     requestedThreads: requestedThreads ?? stored.ttsCpuThreads ?? null,
     onProgress,
@@ -227,7 +264,7 @@ export async function synthesize({
     durationMs: result.audioDurationMs,
     synthTimeMs: result.synthTimeMs,
     modelId: modelSpec.id,
-    voice: modelSpec.id,
+    voice: formatVoiceKey(modelSpec.id, voiceId),
     lang: shortLang,
   });
 
@@ -235,6 +272,7 @@ export async function synthesize({
     status: "ok",
     cached: false,
     modelId: modelSpec.id,
+    voiceId,
     lang: shortLang,
     normalizedText,
     wavBuffer: result.wavBuffer,
@@ -248,19 +286,19 @@ export async function synthesize({
     requestedThreads: result.requestedThreads,
     cpuArenaEnabled: result.cpuArenaEnabled,
     crossOriginIsolated: result.crossOriginIsolated,
+    steps: result.steps || effectiveSteps,
+    tashkeelApplied: Boolean(result.tashkeelApplied),
+    diacritizedText: result.diacritizedText || null,
     playbackRate: modelSpec.speedBakedIntoAudio ? 1 : safeSpeed,
     hasQuotedQuran: segPlan.hasQuran,
     segments: segPlan.segments,
   };
 }
 
-function playWavBuffer(wavBuffer, playbackRate = 1, signal) {
+function playExternalAudioUrl(url, playbackRate = 1, signal) {
   return new Promise((resolve, reject) => {
-    const blob = new Blob([wavBuffer], { type: "audio/wav" });
-    const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     audio.playbackRate = playbackRate;
-
     let done = false;
     const cleanup = () => {
       if (done) return;
@@ -271,21 +309,17 @@ function playWavBuffer(wavBuffer, playbackRate = 1, signal) {
       } catch {
         /* ignore */
       }
-      URL.revokeObjectURL(url);
       if (activeAudioCleanup === cleanup) activeAudioCleanup = null;
     };
-
     const onAbort = () => {
       cleanup();
       reject(new DOMException("Playback stopped", "AbortError"));
     };
-
     if (signal?.aborted) {
       cleanup();
       reject(new DOMException("Playback stopped", "AbortError"));
       return;
     }
-
     signal?.addEventListener("abort", onAbort, { once: true });
     audio.onended = () => {
       cleanup();
@@ -293,7 +327,7 @@ function playWavBuffer(wavBuffer, playbackRate = 1, signal) {
     };
     audio.onerror = () => {
       cleanup();
-      reject(new Error("Audio playback failed."));
+      reject(new Error("Pre-generated audio playback failed."));
     };
     activeAudioCleanup = cleanup;
     audio.play().catch((err) => {
@@ -304,9 +338,11 @@ function playWavBuffer(wavBuffer, playbackRate = 1, signal) {
 }
 
 /**
- * Segment-aware narrator used by `src/lib/speech.js` & UI surfaces.
- * Speaks non-Quran speech segments via neural TTS (or OS fallback),
- * and pauses at quoted Quranic ayahs so the user can launch reciter audio.
+ * Segment-aware streaming narrator used by `src/lib/speech.js` & UI surfaces.
+ * - Checks optional verified pre-generated Hadith audio first
+ * - Pauses cleanly at quoted Quranic ayahs
+ * - Streams sentence-by-sentence (starts playing sentence 0 while generating sentence 1+)
+ * - Exposes queue controls (pause, resume, next, prev, seek, stop)
  */
 export function startNarration({
   text,
@@ -314,11 +350,13 @@ export function startNarration({
   voice,
   speed,
   isQuran = false,
+  hadithMeta = null,
   voiceURI = "",
   pitch = 1,
   allowSystemFallback = true,
   onStart,
   onProgress,
+  onQueueState,
   onQuranPause,
   onEnd,
   onError,
@@ -331,6 +369,14 @@ export function startNarration({
     if (stopped) return;
     stopped = true;
     controller.abort();
+    if (activeQueueController) {
+      try {
+        activeQueueController.stop();
+      } catch {
+        /* ignore */
+      }
+      activeQueueController = null;
+    }
     if (activeAudioCleanup) {
       try {
         activeAudioCleanup();
@@ -359,6 +405,25 @@ export function startNarration({
   const runSegments = async (segmentsToPlay) => {
     onStart?.();
     const shortLang = resolveShortLang(lang, text);
+
+    // Optional verified pre-generated Hadith audio fast path (only when no quoted Quran ayah)
+    if (!segPlan.hasQuran && hadithMeta?.collection && hadithMeta?.hadithId) {
+      const pregen = await lookupPregeneratedHadithAudio({
+        collection: hadithMeta.collection,
+        hadithId: hadithMeta.hadithId,
+        lang: shortLang,
+        text,
+      });
+      if (pregen?.url && !stopped && !controller.signal.aborted) {
+        await playExternalAudioUrl(pregen.url, Number(speed) || 1, controller.signal);
+        if (!stopped && !controller.signal.aborted) {
+          if (activeNarrationStop === stop) activeNarrationStop = null;
+          onEnd?.();
+        }
+        return;
+      }
+    }
+
     for (let i = 0; i < segmentsToPlay.length; i += 1) {
       if (stopped || controller.signal.aborted) return;
       const seg = segmentsToPlay[i];
@@ -373,29 +438,55 @@ export function startNarration({
               }
             : null,
         });
-        return; // Pause narration at quoted Quran ayah
+        return;
       }
 
       const normalizedSeg = normalizeForSpeechCopy(seg.text, shortLang);
       if (!normalizedSeg) continue;
 
-      const res = await synthesize({
-        text: normalizedSeg,
-        lang: shortLang,
-        voice,
-        speed,
-        onProgress,
-        signal: controller.signal,
-      });
+      const sentences = splitIntoSentences(normalizedSeg, 190);
+      const { modelId } = parseVoiceKey(
+        voice || (shortLang === "ar" ? readStoredVoicePrefs().ttsVoiceAr : readStoredVoicePrefs().ttsVoiceEn)
+      );
+      const check = modelId === "system" ? { ready: false, system: true } : await canUseNeuralModel(modelId);
 
       if (stopped || controller.signal.aborted) return;
 
-      if (res.status === "ok" && res.wavBuffer) {
-        await playWavBuffer(res.wavBuffer, res.playbackRate || 1, controller.signal);
+      if (check.ready) {
+        await new Promise((resolve, reject) => {
+          const qp = createSentenceQueuePlayer({
+            sentences,
+            synthesizeSentence: async (sentenceText, idx, sig) => {
+              const res = await synthesize({
+                text: sentenceText,
+                lang: shortLang,
+                voice,
+                speed,
+                onProgress: (p) => onProgress?.({ ...p, sentenceIndex: idx + 1, totalSentences: sentences.length }),
+                signal: sig,
+              });
+              if (res.status !== "ok" || !res.wavBuffer) {
+                throw new Error(res.reason || "Neural synthesis failed.");
+              }
+              return res;
+            },
+            onStateChange: (state) => onQueueState?.(state),
+            onComplete: () => {
+              if (activeQueueController === qp) activeQueueController = null;
+              resolve();
+            },
+            onError: (err) => {
+              if (activeQueueController === qp) activeQueueController = null;
+              reject(err);
+            },
+          });
+          activeQueueController = qp;
+          qp.start(0);
+        });
         continue;
       }
 
-      if (res.status === "system-required" || (res.status === "neural-unavailable" && allowSystemFallback)) {
+      if (check.system || allowSystemFallback) {
         await new Promise((resolve) => {
           const started = speakWithSystemFallback({
             text: normalizedSeg,
@@ -411,8 +502,9 @@ export function startNarration({
         continue;
       }
 
-      throw new Error(res.reason || "Neural voice is not ready on this device.");
+      throw new Error(check.reason || "Neural voice is not ready on this device.");
     }
+
     if (!stopped && !controller.signal.aborted) {
       if (activeNarrationStop === stop) activeNarrationStop = null;
       onEnd?.();
@@ -429,7 +521,19 @@ export function startNarration({
   return { stop };
 }
 
+export function getActiveQueueControls() {
+  return activeQueueController;
+}
+
 export function stopActiveNarration() {
+  if (activeQueueController) {
+    try {
+      activeQueueController.stop();
+    } catch {
+      /* ignore */
+    }
+    activeQueueController = null;
+  }
   if (activeNarrationStop) {
     try {
       activeNarrationStop();

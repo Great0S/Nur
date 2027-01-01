@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 2,
+  "defaultModelId": "supertonic-3-int8",
+  "defaultVoiceId": "M1",
+  "note": "Model weights are never bundled in Sakina's JavaScript build. Files download straight to browser OPFS/IndexedDB storage from these pinned public revisions.",
+  "models": {
+    "supertonic-3-int8": {
+      "repo": "askurios8/supertonic-3-int8",
+      "revision": "95618f5d61cef4923c3b802a332fd603723718f7",
+      "upstreamRepo": "Supertone/supertonic-3",
+      "upstreamRevision": "3cadd1ee6394adea1bd021217a0e650ede09a323",
+      "license": "OpenRAIL-M",
+      "totalBytes": 106767674,
+      "langs": ["ar", "en"],
+      "maleVoices": ["M1", "M2", "M3", "M4", "M5"]
+    },
+    "piper-ar-clartts": {
+      "repo": "rhasspy/piper-voices",
+      "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+      "file": "ar/ar_JO/clartts/medium/ar_JO-clartts-medium.onnx",
+      "license": "MIT / CC-BY-4.0 (eSpeak-NG GPL-3.0)",
+      "totalBytes": 63228048,
+      "langs": ["ar"],
+      "maleVoices": ["clartts"]
+    },
+    "piper-en-joe": {
+      "repo": "rhasspy/piper-voices",
+      "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+      "file": "en/en_US/joe/medium/en_US-joe-medium.onnx",
+      "license": "MIT / CC0 (eSpeak-NG GPL-3.0)",
+      "totalBytes": 63228268,
+      "langs": ["en"],
+      "maleVoices": ["joe"]
+    },
+    "piper-ar-kareem": {
+      "repo": "speaches-ai/piper-ar_JO-kareem-medium",
+      "revision": "d6bc65884afe78d4948aab54b3679cc371f608e7",
+      "file": "model.onnx",
+      "license": "Piper / MIT (upstream dataset unverified; eSpeak-NG GPL-3.0)",
+      "totalBytes": 63206318,
+      "langs": ["ar"],
+      "maleVoices": ["kareem"]
+    },
+    "piper-en-bryce": {
+      "repo": "rhasspy/piper-voices",
+      "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+      "file": "en/en_US/bryce/medium/en_US-bryce-medium.onnx",
+      "license": "MIT / Public Domain (eSpeak-NG GPL-3.0)",
+      "totalBytes": 63536345,
+      "langs": ["en"],
+      "maleVoices": ["bryce"]
+    },
+    "piper-en-john": {
+      "repo": "rhasspy/piper-voices",
+      "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+      "file": "en/en_US/john/medium/en_US-john-medium.onnx",
+      "license": "MIT / Public Domain (eSpeak-NG GPL-3.0)",
+      "totalBytes": 63536344,
+      "langs": ["en"],
+      "maleVoices": ["john"]
+    },
+    "piper-en-norman": {
+      "repo": "rhasspy/piper-voices",
+      "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+      "file": "en/en_US/norman/medium/en_US-norman-medium.onnx",
+      "license": "MIT / Public Domain (eSpeak-NG GPL-3.0)",
+      "totalBytes": 63536347,
+      "langs": ["en"],
+      "maleVoices": ["norman"]
+    },
+    "piper-en-northern": {
+      "repo": "rhasspy/piper-voices",
+      "revision": "8d2c956a41f53fda9e69322732b123196795ab29",
+      "file": "en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx",
+      "license": "MIT / CC-BY-SA-4.0 (eSpeak-NG GPL-3.0)",
+      "totalBytes": 63228251,
+      "langs": ["en"],
+      "maleVoices": ["northern_english_male"]
+    },
+    "tiny-voca-ar-v2.1": {
+      "repo": "oddadmix/tiny-voca-arabic-v2.1",
+      "revision": "4f367b2eaa60e9c6670cbd808b931d793bbcc983",
+      "license": "Apache-2.0",
+      "totalBytes": 21375667,
+      "langs": ["ar"],
+      "maleVoices": ["am6", "sm3", "nm2", "pm2"]
+    },
+    "nabra-7m-ar": {
+      "repo": "oddadmix/Nabra-7M-Distill-ONNX",
+      "revision": "bbac0f1e6b001bfae89871be366a4b000180deb2",
+      "license": "Apache-2.0 (eSpeak-NG GPL-3.0)",
+      "totalBytes": 16493481,
+      "langs": ["ar"],
+      "optionalFemaleVoices": ["af_msa"]
+    },
+    "libtashkeel-v1": {
+      "repo": "mush42/libtashkeel",
+      "revision": "9b91c2dbc3dc4085dc4f77a9e250e5dd095d7d0c",
+      "role": "diacritizer",
+      "license": "MIT / Apache-2.0",
+      "totalBytes": 4788213,
+      "langs": ["ar"]
+    }
+  },
+  "pregeneratedHadith": {
+    "basePath": "/audio/hadith",
+    "items": []
+  }
+}

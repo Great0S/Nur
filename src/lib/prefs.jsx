@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { DEFAULT_RECITER, reciterById } from "@/lib/reciters";
+import { DEFAULT_VOICE_KEY } from "@/lib/tts/models";
+import { migrateLegacyVoiceKey } from "@/lib/tts/voiceRegistry";
+import { pruneRemovedModelGating } from "@/lib/tts/gating";
 
 const STORAGE_KEY = "sakina.prefs";
 
@@ -34,12 +37,15 @@ export const DEFAULT_PREFS = {
   hadithSpeechPitch: 1,
   hadithTtsEndpoint: "",
   hadithTtsVoice: "",
-  ttsVoiceAr: "silma-v1-int8",
-  ttsVoiceEn: "silma-v1-int8",
+  ttsVoiceAr: DEFAULT_VOICE_KEY,
+  ttsVoiceEn: DEFAULT_VOICE_KEY,
   ttsSpeed: 1,
   ttsBackend: "auto",
   ttsCpuThreads: null,
+  ttsSupertonicSteps: 8,
+  ttsRtfLimit: 20,
   ttsAutoFallback: true,
+  ttsAutoTashkeel: true,
   tasbeehTarget: 33,
   hapticsEnabled: true,
   celebrationsEnabled: true,
@@ -436,8 +442,13 @@ export function PrefsProvider({ children }) {
           merged.translation = "ar.muyassar";
           merged.translationDefaultApplied = true;
         }
+        // Automatically migrate removed legacy TTS model IDs (SILMA, 3arab, A3S) to Supertonic 3 INT8 M1.
+        merged.ttsVoiceAr = migrateLegacyVoiceKey(merged.ttsVoiceAr);
+        merged.ttsVoiceEn = migrateLegacyVoiceKey(merged.ttsVoiceEn);
+        delete merged.ttsNfeSteps;
         setPrefs(merged);
       }
+      pruneRemovedModelGating();
     } catch {
       /* storage unavailable */
     }

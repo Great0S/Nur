@@ -4,6 +4,21 @@
 export const BACKEND_OPTIONS = ["auto", "webgpu", "wasm"];
 export const DEFAULT_CPU_THREAD_SHARE = 0.4; // At least 40% of logical cores by default
 export const ARENA_MIN_DEVICE_MEMORY_GB = 4; // Auto-enable ORT CPU memory arena at >= 4 GB reported RAM
+export const SUPERTONIC_STEP_OPTIONS = [5, 8, 10];
+export const DEFAULT_SUPERTONIC_STEPS = 8;
+export const REALTIME_RTF_THRESHOLD = 2.5;
+export const RTF_LIMIT_OPTIONS = [2.5, 10, 20, 75];
+export const DEFAULT_RTF_LIMIT = 20;
+
+export function normalizeSupertonicSteps(steps) {
+  const n = Math.round(Number(steps));
+  return SUPERTONIC_STEP_OPTIONS.includes(n) ? n : DEFAULT_SUPERTONIC_STEPS;
+}
+
+export function normalizeRtfLimit(limit) {
+  const n = Number(limit);
+  return RTF_LIMIT_OPTIONS.includes(n) ? n : DEFAULT_RTF_LIMIT;
+}
 
 /**
  * Normalizes reported logical CPU cores safely (defaults to 1 when unavailable).
@@ -15,7 +30,6 @@ export function normalizeCoreCount(hardwareConcurrency) {
 
 /**
  * Returns default CPU thread count covering at least 40% of logical cores.
- * Examples: 1 -> 1, 2 -> 1 (50%), 4 -> 2 (50%), 6 -> 3 (50%), 8 -> 4 (50%), 12 -> 5 (41.7%).
  */
 export function resolveDefaultCpuThreads(hardwareConcurrency) {
   const cores = normalizeCoreCount(hardwareConcurrency);
@@ -33,12 +47,12 @@ export function resolveEffectiveThreads({
 } = {}) {
   const cores = normalizeCoreCount(hardwareConcurrency);
   const defaultThreads = resolveDefaultCpuThreads(cores);
-  const parsed = requestedThreads === null || requestedThreads === undefined || requestedThreads === ""
-    ? defaultThreads
-    : Math.floor(Number(requestedThreads));
-  const clamped = Number.isFinite(parsed) && parsed >= 1
-    ? Math.min(cores, Math.max(1, parsed))
-    : defaultThreads;
+  const parsed =
+    requestedThreads === null || requestedThreads === undefined || requestedThreads === ""
+      ? defaultThreads
+      : Math.floor(Number(requestedThreads));
+  const clamped =
+    Number.isFinite(parsed) && parsed >= 1 ? Math.min(cores, Math.max(1, parsed)) : defaultThreads;
   const activeThreads = crossOriginIsolated ? clamped : 1;
   return {
     cores,
@@ -51,7 +65,6 @@ export function resolveEffectiveThreads({
 
 /**
  * Auto-enables ORT CPU memory arena & memory pattern caching when reported RAM is >= 4 GB.
- * Defaults conservatively to false when navigator.deviceMemory is unavailable or < 4 GB.
  */
 export function shouldEnableCpuArena(deviceMemoryGb) {
   const mem = Number(deviceMemoryGb);
@@ -67,8 +80,8 @@ export function normalizeBackendPreference(pref) {
 }
 
 /**
- * Resolves the execution provider order for a model's transformer and pre/post graphs.
- * - "auto": model uses its own recommended backend (FP16/FP32 -> WebGPU w/ WASM fallback; INT8 -> WASM).
+ * Resolves the execution provider order for a model.
+ * - "auto": model uses its own recommended backend.
  * - "webgpu": tries WebGPU first (if available) with WASM fallback.
  * - "wasm": forces CPU WASM.
  */
@@ -89,7 +102,7 @@ export function resolveBackendPlan({ modelSpec, globalBackend = "auto", hasWebGp
 
 /**
  * Builds the worker cache identity key so changing backend, threads, or arena policy
- * cleanly releases the old ONNX sessions and recreates them with the new configuration.
+ * cleanly releases old ONNX sessions and recreates them with the new configuration.
  */
 export function buildSessionCacheKey({ modelId, desiredBackend, activeThreads, useCpuArena }) {
   return `${modelId}|${desiredBackend}|t=${activeThreads}|arena=${useCpuArena ? 1 : 0}`;

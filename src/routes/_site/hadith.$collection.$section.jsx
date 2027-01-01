@@ -124,9 +124,10 @@ function HadithSectionPage() {
     const targetLang = useArabic ? "ar-SA" : "en-US";
     const ok = speak(targetText, targetLang, () => setSpeaking(null), {
       voiceURI: prefs.hadithVoiceURI || "",
-      voice: useArabic ? prefs.ttsVoiceAr || "silma-v1-int8" : prefs.ttsVoiceEn || "silma-v1-int8",
+      voice: useArabic ? prefs.ttsVoiceAr || "supertonic-3-int8:M1" : prefs.ttsVoiceEn || "supertonic-3-int8:M1",
       rate: Number(prefs.ttsSpeed || prefs.hadithSpeechRate) || 1,
       pitch: Number(prefs.hadithSpeechPitch) || 1,
+      hadithMeta: { collection, hadithId: hadith.number },
       allowSystemFallback: prefs.ttsAutoFallback !== false,
       onQuranPause: (pauseInfo) => {
         setSpeaking(null);

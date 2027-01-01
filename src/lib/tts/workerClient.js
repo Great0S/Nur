@@ -1,5 +1,6 @@
-// Main-thread Web Worker client for neural TTS synthesis and device RTF benchmarking.
+// Main-thread Web Worker client for Sakina neural TTS synthesis and device RTF benchmarking.
 import { BENCHMARK_PASSAGES, getTtsModel } from "./models.js";
+import { parseVoiceKey } from "./voiceRegistry.js";
 import { normalizeForSpeechCopy } from "./normalize.js";
 import {
   clearBenchmarkSentinel,
@@ -7,18 +8,26 @@ import {
   saveBenchmarkOutcome,
   updateBenchmarkSentinel,
 } from "./gating.js";
-import { normalizeBackendPreference } from "./computePolicy.js";
+import {
+  normalizeBackendPreference,
+  normalizeRtfLimit,
+  normalizeSupertonicSteps,
+} from "./computePolicy.js";
 
 function readComputePrefs() {
-  if (typeof window === "undefined") return { ttsBackend: "auto", ttsCpuThreads: null };
+  if (typeof window === "undefined") {
+    return { ttsBackend: "auto", ttsCpuThreads: null, ttsSupertonicSteps: 8, ttsRtfLimit: 20 };
+  }
   try {
     const raw = JSON.parse(window.localStorage.getItem("sakina.prefs") || "{}");
     return {
       ttsBackend: normalizeBackendPreference(raw.ttsBackend),
       ttsCpuThreads: raw.ttsCpuThreads ?? null,
+      ttsSupertonicSteps: normalizeSupertonicSteps(raw.ttsSupertonicSteps),
+      ttsRtfLimit: normalizeRtfLimit(raw.ttsRtfLimit),
     };
   } catch {
-    return { ttsBackend: "auto", ttsCpuThreads: null };
+    return { ttsBackend: "auto", ttsCpuThreads: null, ttsSupertonicSteps: 8, ttsRtfLimit: 20 };
   }
 }
 
@@ -43,9 +52,7 @@ function ensureWorker() {
         return;
       }
       pending.delete(msg.requestId);
-      if (msg.type === "result") {
-        entry.resolve(msg);
-      } else if (msg.type === "disposed") {
+      if (msg.type === "result" || msg.type === "disposed") {
         entry.resolve(msg);
       } else if (msg.type === "error") {
         const err = new DOMException(msg.error || "Worker synthesis error", msg.aborted ? "AbortError" : "Error");
@@ -66,20 +73,30 @@ function ensureWorker() {
 
 export function synthesizeWithWorker({
   modelId,
+  voiceId = null,
+  lang = "ar",
   text,
   speed = 1,
+  steps = null,
+  useLibtashkeel = false,
   preferredBackend = null,
   requestedThreads = null,
   onProgress,
   signal,
 }) {
-  const modelSpec = getTtsModel(modelId);
-  if (!modelSpec || modelSpec.engine === "system") {
+  const parsed = parseVoiceKey(voiceId ? `${modelId}:${voiceId}` : modelId);
+  const modelSpec = getTtsModel(parsed.modelId);
+  if (!modelSpec || modelSpec.engine === "system" || modelSpec.isUtility) {
     return Promise.reject(new Error(`Model ${modelId} is not an ONNX neural voice.`));
   }
   const prefs = readComputePrefs();
   const resolvedBackend = normalizeBackendPreference(preferredBackend ?? prefs.ttsBackend);
   const resolvedThreads = requestedThreads ?? prefs.ttsCpuThreads;
+  const resolvedSteps =
+    modelSpec.engine === "supertonic"
+      ? normalizeSupertonicSteps(steps ?? prefs.ttsSupertonicSteps)
+      : null;
+
   const worker = ensureWorker();
   const requestId = `req-${Date.now()}-${requestSeq++}`;
 
@@ -112,15 +129,20 @@ export function synthesizeWithWorker({
     worker.postMessage({
       type: "synthesize",
       requestId,
-      modelId,
+      modelId: modelSpec.id,
+      voiceId: parsed.voiceId,
+      lang: String(lang || "ar").toLowerCase().startsWith("en") ? "en" : "ar",
       modelSpec: {
         id: modelSpec.id,
+        engine: modelSpec.engine,
         recommendedBackend: modelSpec.recommendedBackend,
-        reference: modelSpec.reference,
+        defaultVoiceId: modelSpec.defaultVoiceId,
         files: modelSpec.files,
       },
       text,
       speed,
+      steps: resolvedSteps,
+      useLibtashkeel: Boolean(useLibtashkeel),
       preferredBackend: resolvedBackend,
       requestedThreads: resolvedThreads,
     });
@@ -128,25 +150,41 @@ export function synthesizeWithWorker({
 }
 
 /**
- * Runs a real synthesis on a short test sentence after download (or on "Test again"),
- * sets a crash sentinel in localStorage before execution, measures synthesis time vs audio length,
- * and saves the real-time factor gating outcome (threshold <= 2.5x).
+ * Runs a real synthesis benchmark on a short passage after download (or on "Test again"),
+ * sets a crash sentinel before execution, measures real-time factor, and saves gating outcome.
  */
 export async function benchmarkVoice({
   modelId,
-  lang = "ar",
+  voiceId = null,
+  lang = null,
   preferredBackend = null,
   requestedThreads = null,
+  steps = null,
+  rtfLimit = null,
   onProgress,
   signal,
 }) {
-  const shortLang = String(lang).toLowerCase().startsWith("ar") ? "ar" : "en";
+  const modelSpec = getTtsModel(modelId);
+  const shortLang = lang
+    ? String(lang).toLowerCase().startsWith("en")
+      ? "en"
+      : "ar"
+    : modelSpec?.langs?.includes("ar")
+      ? "ar"
+      : "en";
   const normalized = normalizeForSpeechCopy(BENCHMARK_PASSAGES[shortLang], shortLang);
-  markBenchmarkStarted(modelId, "initializing");
+  const prefs = readComputePrefs();
+  const resolvedSteps =
+    modelSpec?.engine === "supertonic"
+      ? normalizeSupertonicSteps(steps ?? prefs.ttsSupertonicSteps)
+      : null;
+  const resolvedLimit = normalizeRtfLimit(rtfLimit ?? prefs.ttsRtfLimit);
+  const targetModelId = modelSpec?.id || modelId;
+
+  markBenchmarkStarted(targetModelId, "initializing");
 
   const onBeforeUnload = () => {
-    // Manual refresh or closing the tab gracefully is not a renderer crash
-    clearBenchmarkSentinel(modelId);
+    clearBenchmarkSentinel(targetModelId);
   };
   if (typeof window !== "undefined") {
     window.addEventListener("beforeunload", onBeforeUnload, { once: true });
@@ -154,15 +192,18 @@ export async function benchmarkVoice({
 
   try {
     const result = await synthesizeWithWorker({
-      modelId,
+      modelId: targetModelId,
+      voiceId,
+      lang: shortLang,
       text: normalized,
       speed: 1,
+      steps: resolvedSteps,
       preferredBackend,
       requestedThreads,
       signal,
       onProgress: (prog) => {
         if (prog) {
-          updateBenchmarkSentinel(modelId, {
+          updateBenchmarkSentinel(targetModelId, {
             stage: prog.phase,
             step: prog.step,
             totalSteps: prog.totalSteps,
@@ -172,7 +213,7 @@ export async function benchmarkVoice({
         onProgress?.(prog);
       },
     });
-    const gating = saveBenchmarkOutcome(modelId, {
+    const gating = saveBenchmarkOutcome(targetModelId, {
       synthTimeMs: result.synthTimeMs,
       modelLoadTimeMs: result.modelLoadTimeMs || 0,
       audioDurationMs: result.audioDurationMs,
@@ -181,14 +222,21 @@ export async function benchmarkVoice({
       requestedThreads: result.requestedThreads,
       cpuArenaEnabled: result.cpuArenaEnabled,
       crossOriginIsolated: result.crossOriginIsolated,
+      steps: result.steps || resolvedSteps,
+      rtfLimit: resolvedLimit,
     });
     return { ...result, gating };
   } catch (err) {
     if (err?.name === "AbortError") {
-      clearBenchmarkSentinel(modelId);
+      clearBenchmarkSentinel(targetModelId);
       return { aborted: true, error: err, gating: null };
     }
-    const gating = saveBenchmarkOutcome(modelId, { error: err, backend: preferredBackend });
+    const gating = saveBenchmarkOutcome(targetModelId, {
+      error: err,
+      backend: preferredBackend,
+      steps: resolvedSteps,
+      rtfLimit: resolvedLimit,
+    });
     return { error: err, gating };
   } finally {
     if (typeof window !== "undefined") {

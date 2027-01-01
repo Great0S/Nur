@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Cpu,
   Download,
-  FolderOpen,
   Play,
   RefreshCw,
   ShieldAlert,
@@ -18,7 +17,17 @@ import { toast } from "sonner";
 import { usePrefs } from "@/lib/prefs";
 import { formatBytes } from "@/lib/storageSchema";
 import { cn } from "@/lib/utils";
-import { TEST_PASSAGES, TTS_MODELS, listTtsModels } from "@/lib/tts/models";
+import {
+  DEFAULT_MODEL_ID,
+  EVALUATION_SUITE,
+  TEST_PASSAGES,
+  TTS_MODELS,
+  listTtsModels,
+} from "@/lib/tts/models";
+import {
+  formatVoiceKey,
+  listVoicesForLang,
+} from "@/lib/tts/voiceRegistry";
 import {
   normalizeForSpeechCopy,
   splitQuranProtectedSegments,
@@ -27,8 +36,8 @@ import {
   deleteModel,
   downloadModel,
   getModelDownloadState,
-  importLocalModelFiles,
 } from "@/lib/tts/modelStore";
+import { clearModelAudioCache } from "@/lib/tts/audioCache";
 import {
   RTF_THRESHOLD,
   getAllGatingRecords,
@@ -40,13 +49,15 @@ import { speakWithSystemFallback, stopSystemFallback } from "@/lib/tts/systemFal
 import { synthesize } from "@/lib/tts";
 import {
   normalizeBackendPreference,
+  normalizeRtfLimit,
+  normalizeSupertonicSteps,
   resolveDefaultCpuThreads,
   resolveEffectiveThreads,
 } from "@/lib/tts/computePolicy";
 
 export const Route = createFileRoute("/_site/tts-test")({
   ssr: false,
-  head: () => ({ meta: [{ title: "Narrator's Voice — Sakina" }] }),
+  head: () => ({ meta: [{ title: "Narrator's Voice Lab — Sakina" }] }),
   component: TtsTestPage,
 });
 
@@ -59,9 +70,14 @@ function TtsTestPage() {
 
   const [lang, setLang] = useState("ar");
   const [text, setText] = useState(TEST_PASSAGES.ar);
-  const [modelId, setModelId] = useState("silma-v1-int8");
+  const [modelId, setModelId] = useState(DEFAULT_MODEL_ID);
+  const [voiceId, setVoiceId] = useState(TTS_MODELS[DEFAULT_MODEL_ID].defaultVoiceId || "M1");
+  const [includeFemale, setIncludeFemale] = useState(false);
+
   const preferredBackend = normalizeBackendPreference(prefs.ttsBackend);
   const requestedThreads = prefs.ttsCpuThreads ?? null;
+  const steps = normalizeSupertonicSteps(prefs.ttsSupertonicSteps);
+  const rtfLimit = normalizeRtfLimit(prefs.ttsRtfLimit);
   const [speed, setSpeed] = useState(1);
   const [computeChanged, setComputeChanged] = useState(false);
 
@@ -77,10 +93,9 @@ function TtsTestPage() {
 
   const dlAbortRef = useRef(null);
   const synthAbortRef = useRef(null);
-  const fileInputRef = useRef(null);
 
   const refresh = useCallback(async () => {
-    const models = listTtsModels();
+    const models = listTtsModels(null, { includeUtilities: true });
     const entries = await Promise.all(
       models.map(async (m) => [m.id, await getModelDownloadState(m.id)])
     );
@@ -105,18 +120,42 @@ function TtsTestPage() {
     };
   }, [audioUrl]);
 
+  const handleModelChange = (nextModelId) => {
+    setModelId(nextModelId);
+    const spec = TTS_MODELS[nextModelId];
+    if (spec) {
+      setVoiceId(spec.defaultVoiceId || "default");
+      if (!spec.langs.includes(lang)) {
+        const nextLang = spec.langs[0] || "ar";
+        setLang(nextLang);
+        setText(TEST_PASSAGES[nextLang]);
+      }
+    }
+    setQuranAlert(null);
+  };
+
+  const handleLanguageTab = (nextLang) => {
+    setLang(nextLang);
+    setText(TEST_PASSAGES[nextLang]);
+    setQuranAlert(null);
+    const spec = TTS_MODELS[modelId];
+    if (spec && !spec.langs.includes(nextLang)) {
+      const replacement = nextLang === "ar" ? "piper-ar-clartts" : "piper-en-joe";
+      setModelId(replacement);
+      setVoiceId(TTS_MODELS[replacement].defaultVoiceId || "default");
+    }
+  };
+
+  const modelVoices = listVoicesForLang(lang, { includeFemale }).filter(
+    (v) => v.modelId === modelId
+  );
+
   const segPlan = splitQuranProtectedSegments(text);
   const speechOnlyPreview = segPlan.segments
     .filter((s) => s.type === "speech")
     .map((s) => s.text)
     .join(" ");
   const normalizedPreview = normalizeForSpeechCopy(speechOnlyPreview, lang);
-
-  const handleLanguageTab = (nextLang) => {
-    setLang(nextLang);
-    setText(TEST_PASSAGES[nextLang]);
-    setQuranAlert(null);
-  };
 
   const handleDownload = async (id) => {
     const spec = TTS_MODELS[id];
@@ -135,15 +174,22 @@ function TtsTestPage() {
       });
       setActiveDl(null);
       await refresh();
-      toast.success("Model downloaded & SHA-256 verified. Running RTF gate benchmark…");
+      if (spec.isUtility) {
+        toast.success("libtashkeel downloaded & SHA-256 verified.");
+        return;
+      }
+      toast.success("Model downloaded & SHA-256 verified. Running RTF benchmark…");
       setSynthProgress({ phase: "initializing", step: 0, totalSteps: 1 });
       const benchCtrl = new AbortController();
       synthAbortRef.current = benchCtrl;
       const out = await benchmarkVoice({
         modelId: id,
-        lang,
+        voiceId,
+        lang: spec.langs.includes(lang) ? lang : spec.langs[0],
         preferredBackend,
         requestedThreads,
+        steps: spec.engine === "supertonic" ? steps : null,
+        rtfLimit,
         signal: benchCtrl.signal,
         onProgress: (p) => setSynthProgress(p),
       });
@@ -165,43 +211,6 @@ function TtsTestPage() {
       if (err?.name !== "AbortError") {
         toast.error(err?.message || "Download error.");
       }
-    }
-  };
-
-  const handleImportFp16 = async (e) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = "";
-    if (!files.length) return;
-    try {
-      await importLocalModelFiles("silma-v1-fp16", files, (p) => setActiveDl(p));
-      setActiveDl(null);
-      await refresh();
-      setSynthProgress({ phase: "initializing", step: 0, totalSteps: 1 });
-      const benchCtrl = new AbortController();
-      synthAbortRef.current = benchCtrl;
-      const out = await benchmarkVoice({
-        modelId: "silma-v1-fp16",
-        lang,
-        preferredBackend: "webgpu",
-        requestedThreads,
-        signal: benchCtrl.signal,
-        onProgress: (p) => setSynthProgress(p),
-      });
-      synthAbortRef.current = null;
-      setSynthProgress(null);
-      setComputeChanged(false);
-      await refresh();
-      if (out.aborted) {
-        toast("FP16 benchmark cancelled.");
-      } else if (out.gating?.status === "passed") {
-        toast.success(`FP16 imported & passed (${out.gating.rtf}× on ${out.gating.backend}).`);
-      } else {
-        toast.error(out.gating?.reason || "FP16 benchmark failed.");
-      }
-    } catch (err) {
-      setActiveDl(null);
-      setSynthProgress(null);
-      toast.error(err?.message || "FP16 import failed.");
     }
   };
 
@@ -251,11 +260,13 @@ function TtsTestPage() {
     setSynthProgress({ phase: "initializing", step: 0, totalSteps: 1 });
 
     try {
+      const voiceKey = formatVoiceKey(modelId, voiceId);
       const res = await synthesize({
         text,
         lang,
-        voice: modelId,
+        voice: voiceKey,
         speed,
+        steps: TTS_MODELS[modelId]?.engine === "supertonic" ? steps : null,
         preferredBackend,
         requestedThreads,
         signal: ctrl.signal,
@@ -305,6 +316,8 @@ function TtsTestPage() {
     crossOriginIsolated: Boolean(caps?.crossOriginIsolated),
   });
 
+  const suitePassages = EVALUATION_SUITE[lang] || [];
+
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pb-28 pt-6 sm:px-6 lg:px-10">
       <Link
@@ -317,15 +330,29 @@ function TtsTestPage() {
 
       <header className="mt-3 border-b border-border/75 pb-5">
         <p className="text-[12px] font-medium text-gold-ink">
-          On-Device Neural TTS Diagnostic & Verification
+          On-Device Neural TTS Evaluation Lab
         </p>
         <h1 className="mt-1 font-display text-[30px] font-normal text-foreground">
-          {isAr ? "صوت الراوي" : "Narrator's Voice"}
+          {isAr ? "مختبر صوت الراوي" : "Narrator's Voice Lab"}
         </h1>
         <p className="mt-1 text-[13px] text-muted-foreground">
-          Real ONNX Runtime Web synthesis in Web Worker (WebGPU + WASM fallback). Gate threshold: RTF &le;{" "}
+          Local ONNX Runtime Web synthesis in Web Worker (Supertonic 3 INT8, Piper AR/EN, Tiny-Voca AR v2.1, optional Nabra-7M, libtashkeel). Fast tier: RTF &le;{" "}
           {RTF_THRESHOLD}&times;.
         </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-[12px]">
+          <a
+            href="/downloads/3arab_tts_to_onnx_colab.ipynb"
+            download="3arab_tts_to_onnx_colab.ipynb"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border/80 bg-card px-3 font-medium text-foreground transition hover:border-gold/60"
+          >
+            <Download className="h-3.5 w-3.5 text-gold-ink" />
+            <span>
+              {isAr
+                ? "تنزيل دفتر Colab لتحويل 3arab-TTS إلى ONNX"
+                : "Download 3arab-TTS -> ONNX Colab Notebook (.ipynb)"}
+            </span>
+          </a>
+        </div>
       </header>
 
       {/* Capabilities grid */}
@@ -359,31 +386,43 @@ function TtsTestPage() {
         </div>
       </section>
 
-      {/* Model, Backend & CPU thread selectors */}
+      {/* Model, Voice, Backend & Compute selectors */}
       <section className="mt-6 rounded-2xl border border-border/80 bg-card p-5">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label htmlFor="tts-lab-model" className="block text-[12.5px] font-medium text-foreground">
-              {isAr ? "نموذج الصوت" : "Narrator Model"}
+              {isAr ? "نموذج الصوت" : "Narrator Pack"}
             </label>
             <select
               id="tts-lab-model"
               value={modelId}
-              onChange={(e) => setModelId(e.target.value)}
+              onChange={(e) => handleModelChange(e.target.value)}
               className="mt-1.5 min-h-[44px] w-full rounded-lg border border-border/80 bg-background px-3 text-[13px]"
             >
-              {listTtsModels().map((m) => (
-                <option key={m.id} value={m.id} disabled={!m.available}>
-                  {isAr ? m.name.ar : m.name.en}
-                  {m.comingSoon
-                    ? isAr
-                      ? " (غير متاح بعد)"
-                      : " (Not available yet)"
-                    : !m.available
-                      ? isAr
-                        ? " (قيد التحقق)"
-                        : " (Step 5 pending)"
-                      : ""}
+              {listTtsModels(null, { includeUtilities: false })
+                .filter((m) => !m.optionalFemaleOnly || includeFemale || modelId === m.id)
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {isAr ? m.name.ar : m.name.en}
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="tts-lab-voice" className="block text-[12.5px] font-medium text-foreground">
+              {isAr ? "المتحدث / النمط" : "Voice / Style"}
+            </label>
+            <select
+              id="tts-lab-voice"
+              value={voiceId}
+              onChange={(e) => setVoiceId(e.target.value)}
+              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-border/80 bg-background px-3 text-[13px]"
+            >
+              {modelVoices.map((v) => (
+                <option key={v.key} value={v.voiceId}>
+                  {isAr ? v.label.ar : v.label.en}
+                  {v.gender === "female" ? (isAr ? " (أنثى اختياري)" : " (female option)") : ""}
                 </option>
               ))}
             </select>
@@ -405,9 +444,7 @@ function TtsTestPage() {
               className="mt-1.5 min-h-[44px] w-full rounded-lg border border-border/80 bg-background px-3 text-[13px]"
             >
               <option value="auto">
-                {isAr
-                  ? `تلقائي (${selectedSpec?.recommendedBackend || "wasm"})`
-                  : `Auto (${selectedSpec?.recommendedBackend || "wasm"})`}
+                Auto ({selectedSpec?.recommendedBackend || "wasm"})
               </option>
               <option value="webgpu">WebGPU (with WASM fallback)</option>
               <option value="wasm">WASM CPU</option>
@@ -464,12 +501,133 @@ function TtsTestPage() {
               className="mt-4 h-1.5 w-full cursor-pointer accent-[hsl(var(--primary))]"
             />
           </div>
+
+          <div>
+            <label htmlFor="tts-lab-steps" className="block text-[12.5px] font-medium text-foreground">
+              {isAr ? "خطوات Supertonic" : "Supertonic Steps"}
+            </label>
+            <select
+              id="tts-lab-steps"
+              value={String(steps)}
+              onChange={(e) => {
+                update({ ttsSupertonicSteps: normalizeSupertonicSteps(e.target.value) });
+                if (selectedDl.status === "ready" && selectedGate?.status === "unsupported") {
+                  setComputeChanged(true);
+                }
+              }}
+              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-border/80 bg-background px-3 text-[13px]"
+            >
+              <option value="5">5 steps (Faster)</option>
+              <option value="8">8 steps (Balanced · Default)</option>
+              <option value="10">10 steps (Higher quality)</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="tts-lab-rtf-limit" className="block text-[12.5px] font-medium text-foreground">
+              {isAr ? "حد قبول سرعة الجهاز" : "Speed Gate Limit"}
+            </label>
+            <select
+              id="tts-lab-rtf-limit"
+              value={String(rtfLimit)}
+              onChange={(e) => {
+                update({ ttsRtfLimit: normalizeRtfLimit(e.target.value) });
+                if (selectedDl.status === "ready" && selectedGate?.status === "unsupported") {
+                  setComputeChanged(true);
+                }
+              }}
+              className="mt-1.5 min-h-[44px] w-full rounded-lg border border-border/80 bg-background px-3 text-[13px]"
+            >
+              <option value="2.5">2.5× (Real-time only)</option>
+              <option value="10">10× (Fast offline caching)</option>
+              <option value="20">20× (Slow-device caching · Default)</option>
+              <option value="75">75× (Allow slow testing)</option>
+            </select>
+          </div>
+
+          {lang === "ar" ? (
+            <div className="flex flex-col justify-end gap-2 pb-1">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-foreground">
+                <input
+                  type="checkbox"
+                  checked={prefs.ttsAutoTashkeel !== false}
+                  onChange={(e) => update({ ttsAutoTashkeel: e.target.checked })}
+                  className="h-4 w-4 accent-primary"
+                />
+                <span>Auto-tashkeel (libtashkeel)</span>
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-foreground">
+                <input
+                  type="checkbox"
+                  checked={includeFemale}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIncludeFemale(checked);
+                    if (!checked && modelId === "nabra-7m-ar") {
+                      handleModelChange("supertonic-3-int8");
+                    }
+                  }}
+                  className="h-4 w-4 accent-primary"
+                />
+                <span>Include optional female (Nabra af_msa / Tiny-Voca)</span>
+              </label>
+            </div>
+          ) : null}
         </div>
+
+        {/* Optional libtashkeel Arabic auto-diacritizer pack strip */}
+        {lang === "ar" ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-secondary/35 px-3.5 py-2.5 text-[12px]">
+            <div>
+              <span className="font-medium text-foreground">libtashkeel Arabic Diacritizer (4.79 MB)</span>
+              <span className="ml-2 text-muted-foreground">
+                {dlStates["libtashkeel-v1"]?.status === "ready"
+                  ? "· Ready offline (applied in-memory to unvowelized non-Quran text)"
+                  : "· Not downloaded"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {activeDl?.modelId === "libtashkeel-v1" ? (
+                <button
+                  type="button"
+                  onClick={() => dlAbortRef.current?.abort()}
+                  className="min-h-[34px] rounded-lg border border-border/80 px-2.5 text-[11.5px]"
+                >
+                  Cancel
+                </button>
+              ) : dlStates["libtashkeel-v1"]?.status !== "ready" ? (
+                <button
+                  type="button"
+                  onClick={() => handleDownload("libtashkeel-v1")}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-primary px-3 text-[11.5px] font-medium text-primary-foreground"
+                >
+                  <Download className="h-3 w-3" />
+                  Download 4.8 MB
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteModel("libtashkeel-v1");
+                    await refresh();
+                  }}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-border/80 px-2.5 text-[11.5px] text-destructive"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+        ) : null}
 
         {caps ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] tabular-nums text-muted-foreground">
             <span>
-              Active threads: <strong className="font-medium text-foreground">{threadPlan.activeThreads}/{threadPlan.cores}</strong>
+              Active threads:{" "}
+              <strong className="font-medium text-foreground">
+                {threadPlan.activeThreads}/{threadPlan.cores}
+              </strong>
               {threadPlan.limitedByIsolation ? " (1 active — isolation unavailable)" : ""}
             </span>
             <span>
@@ -488,9 +646,7 @@ function TtsTestPage() {
         ) : null}
         {computeChanged && selectedDl.status === "ready" && selectedGate?.status === "unsupported" ? (
           <p className="mt-2 text-[12px] text-gold-ink">
-            {isAr
-              ? "تم تحديث إعدادات المعالجة — اضغط «Test again» لقياس السرعة بالإعدادات الجديدة."
-              : "Compute settings changed — click Test again to re-benchmark with the new settings."}
+            Compute settings changed — click Test again to re-benchmark with the new settings.
           </p>
         ) : null}
 
@@ -503,46 +659,30 @@ function TtsTestPage() {
                 <span
                   className={cn(
                     selectedGate?.status === "passed"
-                      ? "text-primary"
+                      ? selectedGate?.tier === "caching" || Number(selectedGate?.rtf) > RTF_THRESHOLD
+                        ? "text-gold-ink"
+                        : "text-primary"
                       : selectedGate?.status === "unsupported"
                         ? "text-destructive"
                         : "text-muted-foreground"
                   )}
                 >
                   {selectedGate?.status === "passed"
-                    ? `Passed (${selectedGate.rtf}× RTF via ${selectedGate.backend}${
+                    ? `Passed (${selectedGate?.tier === "caching" || Number(selectedGate?.rtf) > RTF_THRESHOLD ? "Offline caching" : "Fast"} · ${selectedGate.rtf}× RTF via ${selectedGate.backend}${
                         typeof selectedGate.activeThreads === "number" ? ` · ${selectedGate.activeThreads}t` : ""
-                      })`
+                      }${typeof selectedGate.steps === "number" ? ` · ${selectedGate.steps}st` : ""})`
                     : selectedGate?.status === "unsupported"
-                      ? `Unsupported: ${selectedGate.reason}${
-                          selectedGate.synthTimeMs && selectedGate.audioDurationMs
-                            ? ` (${(selectedGate.synthTimeMs / 1000).toFixed(1)}s for ${(selectedGate.audioDurationMs / 1000).toFixed(2)}s audio via ${String(selectedGate.backend || "wasm").toUpperCase()}${
-                                typeof selectedGate.activeThreads === "number" ? ` · ${selectedGate.activeThreads}t` : ""
-                              }${
-                                typeof selectedGate.cpuArenaEnabled === "boolean"
-                                  ? ` · arena ${selectedGate.cpuArenaEnabled ? "on" : "off"}`
-                                  : ""
-                              })`
-                            : ""
-                        }`
+                      ? `Unsupported: ${selectedGate.reason}`
                       : selectedDl.status}
                 </span>
               </p>
               <p className="text-[11.5px] tabular-nums text-muted-foreground">
-                Pinned repo: {selectedSpec?.repo}@{selectedSpec?.revision?.slice(0, 10)} · Size:{" "}
-                {formatBytes(selectedSpec?.totalBytes || 0, "en")}
+                Pinned: {selectedSpec?.repo}@{selectedSpec?.revision?.slice(0, 10)} ·{" "}
+                {formatBytes(selectedSpec?.totalBytes || 0, "en")} · {selectedSpec?.license}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept=".onnx,.json,.wav"
-                onChange={handleImportFp16}
-                className="hidden"
-              />
               {activeDl?.modelId === modelId ? (
                 <button
                   type="button"
@@ -550,15 +690,6 @@ function TtsTestPage() {
                   className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border/80 px-3 text-[12px]"
                 >
                   Cancel ({Math.round(((activeDl.loadedBytes || 0) / Math.max(activeDl.totalBytes || 1, 1)) * 100)}%)
-                </button>
-              ) : selectedSpec?.importOnly ? (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-gold/60 bg-gold-soft/30 px-3.5 text-[12px] font-medium"
-                >
-                  <FolderOpen className="h-3.5 w-3.5" />
-                  Import Colab FP16 Files
                 </button>
               ) : selectedDl.status !== "ready" ? (
                 <button
@@ -585,9 +716,12 @@ function TtsTestPage() {
                       setSynthProgress({ phase: "initializing", step: 0, totalSteps: 1 });
                       const out = await benchmarkVoice({
                         modelId,
-                        lang,
+                        voiceId,
+                        lang: selectedSpec?.langs?.includes(lang) ? lang : selectedSpec?.langs?.[0],
                         preferredBackend,
                         requestedThreads,
+                        steps: selectedSpec?.engine === "supertonic" ? steps : null,
+                        rtfLimit,
                         signal: benchCtrl.signal,
                         onProgress: (p) => setSynthProgress(p),
                       });
@@ -612,6 +746,7 @@ function TtsTestPage() {
                     type="button"
                     onClick={async () => {
                       await deleteModel(modelId);
+                      await clearModelAudioCache(modelId);
                       resetModelGating(modelId);
                       await refresh();
                     }}
@@ -627,7 +762,7 @@ function TtsTestPage() {
         ) : null}
       </section>
 
-      {/* Text input & Quran guard preview */}
+      {/* Text input, standardized evaluation suite & Quran guard preview */}
       <section className="mt-6 rounded-2xl border border-border/80 bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -636,20 +771,24 @@ function TtsTestPage() {
               onClick={() => handleLanguageTab("ar")}
               className={cn(
                 "min-h-[38px] rounded-lg border px-3 text-[12.5px] font-medium",
-                lang === "ar" ? "border-gold/60 bg-gold-soft/35 text-foreground" : "border-border/70 text-muted-foreground"
+                lang === "ar"
+                  ? "border-gold/60 bg-gold-soft/35 text-foreground"
+                  : "border-border/70 text-muted-foreground"
               )}
             >
-              Arabic MSA Passage
+              Arabic MSA (6 tests)
             </button>
             <button
               type="button"
               onClick={() => handleLanguageTab("en")}
               className={cn(
                 "min-h-[38px] rounded-lg border px-3 text-[12.5px] font-medium",
-                lang === "en" ? "border-gold/60 bg-gold-soft/35 text-foreground" : "border-border/70 text-muted-foreground"
+                lang === "en"
+                  ? "border-gold/60 bg-gold-soft/35 text-foreground"
+                  : "border-border/70 text-muted-foreground"
               )}
             >
-              English Passage
+              English (4 tests)
             </button>
           </div>
           <button
@@ -664,6 +803,27 @@ function TtsTestPage() {
             <ShieldAlert className="h-3.5 w-3.5 text-gold-ink" />
             Load Quran-Quote Guard Test
           </button>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {suitePassages.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => {
+                setText(p.text);
+                setQuranAlert(null);
+              }}
+              className={cn(
+                "rounded-md border px-2.5 py-1 text-[11.5px] transition",
+                text === p.text
+                  ? "border-gold/60 bg-gold-soft/30 text-foreground"
+                  : "border-border/65 bg-background text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {p.label}
+            </button>
+          ))}
         </div>
 
         <textarea
@@ -704,7 +864,7 @@ function TtsTestPage() {
             <span className="inline-flex items-center gap-1.5 text-[12.5px] tabular-nums text-muted-foreground">
               <Cpu className="h-3.5 w-3.5 animate-pulse text-gold-ink" />
               {synthProgress.phase === "loading-model"
-                ? `Loading ${synthProgress.fileName || "ONNX sessions"} (${synthProgress.step}/${synthProgress.totalSteps})…`
+                ? `Loading ${synthProgress.fileName || "ONNX session"} (${synthProgress.step}/${synthProgress.totalSteps})…`
                 : synthProgress.phase === "ode"
                   ? `Chunk ${synthProgress.chunkIndex}/${synthProgress.totalChunks} · Step ${synthProgress.step}/${synthProgress.totalSteps}`
                   : "Preparing worker…"}
@@ -719,16 +879,22 @@ function TtsTestPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-primary" />
-              <h2 className="text-[14.5px] font-medium text-foreground">Measured Output</h2>
+              <h2 className="text-[14.5px] font-medium text-foreground">
+                Measured Output ({lastResult.modelId}:{lastResult.voiceId})
+              </h2>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-[12px] tabular-nums text-muted-foreground">
               <span>Backend: {String(lastResult.backend).toUpperCase()}</span>
               {typeof lastResult.activeThreads === "number" ? (
-                <span>Threads: {lastResult.activeThreads}/{lastResult.requestedThreads || lastResult.activeThreads}</span>
+                <span>
+                  Threads: {lastResult.activeThreads}/{lastResult.requestedThreads || lastResult.activeThreads}
+                </span>
               ) : null}
               {typeof lastResult.cpuArenaEnabled === "boolean" ? (
                 <span>Arena: {lastResult.cpuArenaEnabled ? "On" : "Off"}</span>
               ) : null}
+              {typeof lastResult.steps === "number" ? <span>Steps: {lastResult.steps}</span> : null}
+              {lastResult.tashkeelApplied ? <span>libtashkeel: applied</span> : null}
               {lastResult.modelLoadTimeMs ? <span>Load: {lastResult.modelLoadTimeMs} ms</span> : null}
               <span>Synth: {lastResult.synthTimeMs} ms</span>
               <span>Audio: {(lastResult.durationMs / 1000).toFixed(2)} s</span>
@@ -736,12 +902,18 @@ function TtsTestPage() {
               <span>{lastResult.cached ? "Cache hit" : "Fresh inference"}</span>
             </div>
           </div>
+          {lastResult.diacritizedText ? (
+            <p dir="rtl" className="mt-2 rounded-lg bg-secondary/40 px-3 py-2 font-arabic text-[14px] text-muted-foreground">
+              <span className="mr-1.5 text-[11.5px] font-sans font-medium text-foreground">libtashkeel:</span>
+              {lastResult.diacritizedText}
+            </p>
+          ) : null}
           {audioUrl ? (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <audio controls autoPlay src={audioUrl} className="w-full max-w-lg" />
               <a
                 href={audioUrl}
-                download={`sakina-${lastResult.modelId}-${lastResult.lang}.wav`}
+                download={`sakina-${lastResult.modelId}-${lastResult.voiceId}-${lastResult.lang}.wav`}
                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-border/80 px-3 text-[12px] font-medium"
               >
                 <Activity className="h-3.5 w-3.5" />

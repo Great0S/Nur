@@ -1,12 +1,18 @@
 // Unified Hadith & narration speech engine backed by `src/lib/tts/`.
 // Priority:
-// 1) Selected on-device neural narrator (`silma-v1-int8` / `silma-v1-fp32` / `silma-v1-fp16`)
-// 2) System TTS fallback (`window.speechSynthesis` on web, native Android `TextToSpeech` via Capacitor)
+// 1) Verified pre-generated Hadith audio (when configured in manifest)
+// 2) Selected on-device neural narrator (`supertonic-3-int8`, `piper-ar-clartts`, `piper-en-joe`, `tiny-voca-ar-v2.1`, optional `nabra-7m-ar`)
+// 3) System TTS fallback (`window.speechSynthesis` on web, native Android `TextToSpeech` via Capacitor)
 // Never synthesizes Quranic verses (including ayahs quoted inside hadith or tafsir).
-import { startNarration, stopActiveNarration, synthesize } from "@/lib/tts";
+import {
+  getActiveQueueControls,
+  startNarration,
+  stopActiveNarration,
+  synthesize,
+} from "@/lib/tts";
 import { hasNativeTts, nativeTtsListVoices } from "@/lib/nativeBridge";
 
-export { synthesize };
+export { getActiveQueueControls, synthesize };
 
 export function listDeviceVoices() {
   if (typeof window === "undefined" || !window.speechSynthesis) return [];
@@ -33,9 +39,12 @@ export function speak(text, lang = "ar-SA", onEnd, options = {}) {
     rate = 1,
     pitch = 1,
     voice = "",
+    steps = null,
     isQuran = false,
+    hadithMeta = null,
     allowSystemFallback = true,
     onProgress,
+    onQueueState,
     onQuranPause,
     onError,
   } = options;
@@ -52,11 +61,14 @@ export function speak(text, lang = "ar-SA", onEnd, options = {}) {
     lang,
     voice,
     speed: rate,
+    steps,
     isQuran,
+    hadithMeta,
     voiceURI,
     pitch,
     allowSystemFallback,
     onProgress,
+    onQueueState,
     onQuranPause: (pauseInfo) => {
       settled = true;
       onQuranPause?.(pauseInfo);

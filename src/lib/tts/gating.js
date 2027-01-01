@@ -1,8 +1,16 @@
 // Device gating, capability probes, benchmark RTF evaluation, and crash detection.
 // Never gates by phone model name or User-Agent device string.
-import { resolveDefaultCpuThreads, shouldEnableCpuArena } from "./computePolicy.js";
+import {
+  DEFAULT_RTF_LIMIT,
+  REALTIME_RTF_THRESHOLD,
+  normalizeRtfLimit,
+  resolveDefaultCpuThreads,
+  shouldEnableCpuArena,
+} from "./computePolicy.js";
+import { isLegacyModelId } from "./models.js";
 
-export const RTF_THRESHOLD = 2.5; // Confirmed permissive threshold: <= 2.5x real-time
+export const RTF_THRESHOLD = REALTIME_RTF_THRESHOLD; // <= 2.5x real-time = Fast tier
+export const DEFAULT_CACHING_RTF_LIMIT = DEFAULT_RTF_LIMIT; // <= 20x default = Slow-device caching tier
 const GATING_STORAGE_KEY = "sakina.tts.gating";
 const BENCHMARK_SENTINEL_KEY = "sakina.tts.benchmark.active";
 
@@ -58,19 +66,36 @@ export function evaluatePreDownloadCapabilities({
   };
 }
 
-export function evaluateRtfGate({ synthTimeMs, audioDurationMs, threshold = RTF_THRESHOLD }) {
+export function evaluateRtfGate({
+  synthTimeMs,
+  audioDurationMs,
+  threshold = DEFAULT_CACHING_RTF_LIMIT,
+  realtimeThreshold = RTF_THRESHOLD,
+}) {
+  const limit = Number.isFinite(Number(threshold)) && Number(threshold) > 0
+    ? Number(threshold)
+    : DEFAULT_CACHING_RTF_LIMIT;
   if (!Number.isFinite(synthTimeMs) || !Number.isFinite(audioDurationMs) || audioDurationMs <= 0) {
-    return { passed: false, rtf: null, reason: "Benchmark produced invalid audio duration." };
-  }
-  const rtf = Number((synthTimeMs / audioDurationMs).toFixed(2));
-  if (rtf > threshold) {
     return {
       passed: false,
-      rtf,
-      reason: `Too slow on this device (${rtf}× real-time; limit is ${threshold}×).`,
+      tier: "unsupported",
+      rtf: null,
+      rtfLimit: limit,
+      reason: "Benchmark produced invalid audio duration.",
     };
   }
-  return { passed: true, rtf, reason: "" };
+  const rtf = Number((synthTimeMs / audioDurationMs).toFixed(2));
+  if (rtf > limit) {
+    return {
+      passed: false,
+      tier: "unsupported",
+      rtf,
+      rtfLimit: limit,
+      reason: `Too slow on this device (${rtf}× real-time; limit is ${limit}×).`,
+    };
+  }
+  const tier = rtf <= realtimeThreshold ? "fast" : "caching";
+  return { passed: true, tier, rtf, rtfLimit: limit, reason: "" };
 }
 
 export async function probeDeviceCapabilities(requiredBytes = 0) {
@@ -241,29 +266,38 @@ export function saveBenchmarkOutcome(
     requestedThreads = null,
     cpuArenaEnabled = null,
     crossOriginIsolated = null,
+    steps = null,
+    rtfLimit = null,
     error = null,
   }
 ) {
   clearBenchmarkSentinel(modelId);
+  const resolvedLimit = rtfLimit !== null && rtfLimit !== undefined
+    ? normalizeRtfLimit(rtfLimit)
+    : DEFAULT_CACHING_RTF_LIMIT;
   const runtimeMeta = {
     ...(typeof activeThreads === "number" ? { activeThreads } : {}),
     ...(typeof requestedThreads === "number" ? { requestedThreads } : {}),
     ...(typeof cpuArenaEnabled === "boolean" ? { cpuArenaEnabled } : {}),
     ...(typeof crossOriginIsolated === "boolean" ? { crossOriginIsolated } : {}),
+    ...(typeof steps === "number" ? { steps } : {}),
+    rtfLimit: resolvedLimit,
   };
   if (error) {
     return setModelGating(modelId, {
       status: "unsupported",
+      tier: "unsupported",
       crashed: false,
       backend: backend || null,
       ...runtimeMeta,
       reason: error.message || String(error),
     });
   }
-  const gate = evaluateRtfGate({ synthTimeMs, audioDurationMs });
+  const gate = evaluateRtfGate({ synthTimeMs, audioDurationMs, threshold: resolvedLimit });
   if (!gate.passed) {
     return setModelGating(modelId, {
       status: "unsupported",
+      tier: "unsupported",
       crashed: false,
       backend,
       rtf: gate.rtf,
@@ -276,6 +310,7 @@ export function saveBenchmarkOutcome(
   }
   return setModelGating(modelId, {
     status: "passed",
+    tier: gate.tier,
     crashed: false,
     backend,
     rtf: gate.rtf,
@@ -292,4 +327,19 @@ export function resetModelGating(modelId) {
   const all = getAllGatingRecords();
   delete all[modelId];
   writeStorageJson(GATING_STORAGE_KEY, all);
+}
+
+export function pruneRemovedModelGating() {
+  const all = getAllGatingRecords();
+  let removed = 0;
+  for (const key of Object.keys(all)) {
+    if (isLegacyModelId(key)) {
+      delete all[key];
+      removed += 1;
+    }
+  }
+  if (removed > 0) {
+    writeStorageJson(GATING_STORAGE_KEY, all);
+  }
+  return removed;
 }
